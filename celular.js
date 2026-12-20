@@ -359,8 +359,7 @@ bind.parcelas = function () { if (bindParcOrig) bindParcOrig.apply(this, argumen
   document.querySelectorAll('.mp-viag').forEach(v => v.onclick = () => {
     const t = state.txs.find(x => x.id === v.dataset.id); if (!t) return;
     if (t.trip && t.tripManual && confirm('Tirar esta compra da viagem "' + t.trip + '"?')) {
-      for (const x of parcelasDaCompra(t)) { if (x.catOrig) x.cat = x.catOrig; delete x.catOrig; delete x.trip; x.tripManual = true; }
-      save(); render(); toast('Compra tirada da viagem'); return;
+      tirarDaViagem(t); save(); render(); toast('Compra tirada da viagem'); return;
     }
     if (escolherViagem(t)) { save(); render(); }
   }); };

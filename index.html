@@ -197,8 +197,15 @@ th.sortable{cursor:pointer;user-select:none;white-space:nowrap}th.sortable:hover
 .disclaimer{font-size:12px;color:var(--muted);margin-top:-6px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 @media (max-width:860px){body{flex-direction:column}.side{width:auto;height:auto;position:static;flex-direction:row;flex-wrap:wrap;align-items:center}nav{flex-direction:row;flex-wrap:wrap}.side-foot{display:none}main{padding:16px}.bars .b{grid-template-columns:130px 1fr 90px}.bars .b .delta{display:none}.g2{grid-template-columns:1fr}}
+.tv-sec{margin-top:12px;padding:8px 12px;border-radius:14px;background:#fff7fb;border:1.5px dashed #f3c6dc}
+.tv-tit{font-size:13px;font-weight:800;color:#b0648a;margin:2px 0 4px}
+.tv-lin{display:flex;align-items:center;gap:8px;padding:7px 0;border-top:1px solid #f6e6ef}
+.tv-tit+.tv-lin,summary+.tv-lin{border-top:0}
+.tv-lin .d{flex:1;min-width:0;overflow-wrap:anywhere}.tv-lin .s{font-size:12px;color:#9a8aa5}
+.tv-lin.fut{opacity:.75}.tv-lin.fut b,.tv-lin.re b{font-style:italic}
+.tv-x{padding:3px 9px!important;color:#b0648a}
 </style>
-<link rel="stylesheet" href="celular.css?v=5ea9b3b6">
+<link rel="stylesheet" href="celular.css?v=f9974145">
 </head>
 <body>
 <aside class="side">
@@ -220,7 +227,7 @@ th.sortable{cursor:pointer;user-select:none;white-space:nowrap}th.sortable:hover
 <main id="app"></main>
 <div id="modal"><div class="box" id="modalBox"></div></div>
 <div id="toast"></div>
-<script src="leitor.js?v=5ea9b3b6"></script>
+<script src="leitor.js?v=f9974145"></script>
 <script>
 'use strict';
 // ====================== Configuração padrão ======================
@@ -428,30 +435,41 @@ const TRIP_ONLINE=/mercado ?livre|amazon|shopee|aliexpress|shein|magalu|temu/i; 
 const PARC_N=/parcela\s*0*(\d+)\s*de|\((\d+)\/\d+\)/i;
 const chaveCompra=t=>t.acct+'|'+(t.desc||'').replace(/\(?\s*parcela.*$/i,'').normalize('NFD').toLowerCase().replace(/[^a-z]/g,'').slice(0,12);
 function comprasCartao(){
-  // agrupa a mesma compra: mesmo cartão, mesma loja e exatamente o mesmo valor (centavos) — assim corridas de
-  // Uber ou cafés de valor parecido não se confundem com parcelas
-  const M={},k=t=>chaveCompra(t)+'|'+Math.round(-t.amount*100);
-  const P={};
-  for(const t of state.txs){if(acctById(t.acct).kind!=='card'||!(t.amount<0))continue;(M[k(t)]=M[k(t)]||[]).push(t);if(PARC_N.test(t.desc||''))(P[chaveCompra(t)]=P[chaveCompra(t)]||[]).push(t);}
+  // Só é tratado como parcelamento o que tem "Parcela n de m" (e a linha sem rótulo de mesma loja e valor que
+  // acompanha essa série, como uma 1ª parcela que veio sem). Valor repetido sozinho (ex.: Uber) não é parcela.
+  const B={},K=new Map();
+  for(const t of state.txs){if(acctById(t.acct).kind!=='card'||!(t.amount<0))continue;const k=chaveCompra(t);K.set(t,k);(B[k]=B[k]||[]).push(t);}
   return t=>{
-    const m=PARC_N.exec(t.desc||''),np=m?+(m[1]||m[2]):0,nq=x=>{const q=PARC_N.exec(x.desc||'');return q?+(q[1]||q[2]):0;};
-    // com "Parcela n de m" a última parcela pode ter centavos diferentes: aceita até R$ 1 de diferença entre parcelas
-    const L=np?(P[chaveCompra(t)]||[t]).filter(x=>Math.abs(x.amount-t.amount)<=Math.max(1,-t.amount*0.02)):(M[k(t)]||[t]);
-    const nums=L.map(nq).filter(Boolean);
-    const meses=new Set(L.map(x=>x.date.slice(0,7)));
-    const parcelada=np>0||meses.size>1;          // tem "Parcela n de m" ou o mesmo valor volta em outros meses
-    if(!parcelada)return {date:t.date,antiga:false};
-    const primeira=L.reduce((a,x)=>x.date<a?x.date:a,t.date);
-    return {date:primeira,antiga:nums.length>0&&Math.min(...nums)>1}; // antiga: nem a 1ª parcela que temos é a 1ª da compra
+    const k=K.get(t);if(!k)return {date:t.date,antiga:false};
+    const p=parcInfo(t),G=B[k].filter(x=>mesmoValor(x,t)&&(()=>{const q=parcInfo(x);return !q||!p||q.de===p.de;})());
+    const rot=G.filter(x=>parcInfo(x));
+    if(!rot.length)return {date:t.date,antiga:false};
+    const semRot=G.length-rot.length,minN=Math.min(...rot.map(x=>parcInfo(x).n));
+    return {date:G.reduce((a,x)=>x.date<a?x.date:a,t.date),antiga:minN-semRot>1}; // antiga: comprada antes dos dados
   };
 }
-// as parcelas da mesma compra (mesmo cartão, mesma loja, mesmo valor por mês — até R$ 1 de diferença)
+// as parcelas da mesma compra (mesmo cartão, mesma loja, mesmo valor por mês — até R$ 1 de diferença).
+// Entram também as linhas sem "Parcela n de m" (às vezes a 1ª vem sem), mas não as de outro parcelamento (outro total).
+const PARC_T=/parcela\s*0*(\d+)\s*de\s*0*(\d+)|\((\d+)\/(\d+)\)/i;
+const parcInfo=t=>{const m=PARC_T.exec(t.desc||'');return m?{n:+(m[1]||m[3]),de:+(m[2]||m[4])}:null;};
+const mesmoValor=(a,b)=>Math.abs(a.amount-b.amount)<=Math.max(1,-b.amount*0.02);
 function parcelasDaCompra(t){
   if(acctById(t.acct).kind!=='card'||!(t.amount<0))return [t];
-  const m=PARC_N.exec(t.desc||''),k=chaveCompra(t);
-  const L=state.txs.filter(x=>x.acct===t.acct&&x.amount<0&&chaveCompra(x)===k&&Math.abs(x.amount-t.amount)<=Math.max(1,-t.amount*0.02)&&(m?PARC_N.test(x.desc||''):true));
-  if(!m&&new Set(L.map(x=>x.date.slice(0,7))).size<2)return [t]; // sem "Parcela" e sem repetir em outros meses: compra única
+  const p=parcInfo(t),k=chaveCompra(t);
+  const L=state.txs.filter(x=>x.acct===t.acct&&x.amount<0&&chaveCompra(x)===k&&mesmoValor(x,t)&&(()=>{const q=parcInfo(x);return !q||!p||q.de===p.de;})());
+  if(!L.some(x=>parcInfo(x)))return [t]; // sem "Parcela n de m": compra única
   return L.length?L:[t];
+}
+function colocarNaViagem(t,nome){
+  const L=parcelasDaCompra(t);
+  for(const x of L){if(x.cat!=='viagem'&&!x.catOrig)x.catOrig=x.cat;x.cat='viagem';x.trip=nome;x.tripManual=true;x.locked=true;x.userSet=true;}
+  return L.length;
+}
+// tira da viagem (com as outras parcelas) e marca como decisão sua: a regra automática não põe de volta
+function tirarDaViagem(t){
+  const nome=t.trip,L=parcelasDaCompra(t).filter(x=>x.trip===nome);if(!L.includes(t))L.push(t);
+  for(const x of L){if(x.catOrig){x.cat=x.catOrig;delete x.catOrig;}delete x.trip;x.tripManual=true;}
+  return L.length;
 }
 // gasto posto em Viagens à mão (ex.: hotel ou passagem comprados antes): pergunta de qual viagem ele é.
 // Se for uma compra parcelada, todas as parcelas vão juntas.
@@ -461,8 +479,46 @@ function escolherViagem(t){
   let i=0;
   if(T.length>1){const r=prompt('De qual viagem é este gasto'+extra+'?\n'+T.map((x,k)=>(k+1)+') '+x.name+' ('+x.from.split('-').reverse().join('/')+')').join('\n')+'\n\nDigite o número (vazio = nenhuma):','');i=parseInt(r,10)-1;if(!(i>=0&&i<T.length))return false;}
   else if(!confirm('Colocar este gasto'+extra+' na viagem "'+T[0].name+'"?'))return false;
-  for(const x of L){if(x.cat!=='viagem'&&!x.catOrig)x.catOrig=x.cat;x.cat='viagem';x.trip=T[i].name;x.tripManual=true;x.locked=true;x.userSet=true;}
-  toast((L.length>1?L.length+' parcelas colocadas':'Gasto colocado')+' em '+T[i].name+' ✈️');return true;
+  const n=colocarNaViagem(t,T[i].name);
+  toast((n>1?n+' parcelas colocadas':'Gasto colocado')+' em '+T[i].name+' ✈️');return true;
+}
+// Custo da viagem: gastos marcados + parcelas que ainda não apareceram (pelo "Parcela n de m") − reembolsos.
+function custoViagem(x){
+  const L=state.txs.filter(t=>t.trip===x.name).sort((a,b)=>a.date.localeCompare(b.date)),cur=curMonth();
+  const vistos=new Set(),futuras=[];let aPagar=0;
+  for(const t of L){
+    if(t.month>cur)aPagar-=t.amount;
+    const p=parcInfo(t);if(!p||vistos.has(t))continue;
+    const G=L.filter(y=>chaveCompra(y)===chaveCompra(t)&&y.acct===t.acct&&mesmoValor(y,t)&&(()=>{const q=parcInfo(y);return !q||q.de===p.de;})());
+    G.forEach(y=>vistos.add(y));
+    const nums=new Set(G.map(y=>parcInfo(y)?.n).filter(Boolean)),tem=nums.size+G.filter(y=>!parcInfo(y)).length,falta=Math.max(0,p.de-tem);
+    if(falta)futuras.push({t,n:falta,val:-t.amount*falta,cat:t.catOrig||'viagem'});
+  }
+  const falta=futuras.reduce((a,f)=>a+f.val,0);aPagar+=falta;
+  const R=state.txs.filter(t=>t.reemb===x.name),reemb=R.reduce((a,t)=>a+t.amount,0);
+  const gasto=-L.reduce((a,t)=>a+t.amount,0)+falta;
+  return {L,futuras,falta,aPagar,R,reemb,gasto,total:gasto-reemb};
+}
+// compras de antes da viagem que parecem ser dela (passagem, hotel, agência…): o app só sugere
+const TRIP_SUG=/latam|\bgol\b|voegol|azul linhas|voeazul|booking|airbnb|hotel|pousada|hostel|decolar|maxmilhas|123 ?milhas|smiles|expedia|hoteis|trivago|clickbus|buser|rodoviaria|aeroporto|seguro viagem|assist ?card|turismo|lusanova|airalo|\bcvc\b|passage(m|ns)|\btours?\b|viage(m|ns)\b/i;
+const diasAntes=(d,n)=>{const x=new Date(d+'T12:00');x.setDate(x.getDate()-n);return x.toISOString().slice(0,10);};
+function sugestoesViagem(x){
+  const ini=diasAntes(x.from,300),ign=new Set(x.ignora||[]),vistos=new Set(),out=[];
+  for(const t of state.txs.slice().sort((a,b)=>b.date.localeCompare(a.date))){
+    if(!(t.amount<0)||t.trip||t.tripManual||vistos.has(t)||ign.has(t.id))continue;
+    if(t.date<ini||t.date>=x.from)continue;
+    if(t.cat!=='viagem'&&!TRIP_SUG.test(t.desc||''))continue;
+    const G=parcelasDaCompra(t);G.forEach(y=>vistos.add(y));
+    if(G.some(y=>y.trip||ign.has(y.id)))continue;
+    const p=G.map(parcInfo).find(Boolean),val=p?-t.amount*p.de:-G.reduce((a,y)=>a+y.amount,0);
+    out.push({t,G,val,de:p?p.de:G.length,d:G.reduce((a,y)=>y.date<a?y.date:a,t.date)});
+  }
+  return out.slice(0,8);
+}
+// dinheiro recebido durante a viagem (até 30 dias depois) que pode ser alguém pagando a parte dela
+function reembolsosPossiveis(x){
+  const fim=diasAntes(x.to,-30),ign=new Set(x.ignora||[]);
+  return state.txs.filter(t=>t.amount>0&&!t.reemb&&!ign.has(t.id)&&['outras_rec','entrada_aclass'].includes(t.cat)&&!/rendimento|juros|cashback|dividend/i.test(t.desc||'')&&t.date>=x.from&&t.date<=fim).sort((a,b)=>a.date.localeCompare(b.date)).slice(0,8);
 }
 function applyTrips(){
   const trips=state.settings.trips||[];let n=0;const compra=comprasCartao();
@@ -936,7 +992,7 @@ function aiSummary(){
     estabelecimentos_mais_frequentes_ultimos_3_meses:estab,
     pix_sem_categoria_media_mensal:Math.round(pixPessoas),
     parcelas_ja_comprometidas_proximos_meses:prox,
-    viagens:(state.settings.trips||[]).map(x=>({nome:x.name,de:x.from,ate:x.to,total:Math.round(-state.txs.filter(t=>t.trip===x.name).reduce((a,t)=>a+t.amount,0))})),
+    viagens:(state.settings.trips||[]).map(x=>({nome:x.name,de:x.from,ate:x.to,total:Math.round(custoViagem(x).total)})),
     patrimonio_investido:eqiTotal()?Math.round(eqiTotal().valor):null,
     tendencias_calculadas_pelo_app:I?{gasto_mensal:{antes:Math.round(I.g.expP),agora:Math.round(I.g.expR)},categorias_que_subiram:I.up.map(x=>({categoria:x.c.name,antes:Math.round(x.p),agora:Math.round(x.r)})),categorias_que_cairam:I.down.map(x=>({categoria:x.c.name,antes:Math.round(x.p),agora:Math.round(x.r)}))}:null
   };
@@ -1145,27 +1201,32 @@ function viewTrips(){
   const trips=(state.settings.trips||[]).slice().sort((a,b)=>b.from.localeCompare(a.from));
   let h=`<div class="card"><h2>➕ Nova viagem</h2><p class="hint">Informe o destino e as datas. Todo gasto feito nesse período (cartão, débito ou PIX) passa para <b>Viagens</b> automaticamente, inclusive os que entrarem depois pela pasta Extratos. Pode cadastrar viagens <b>futuras</b> também: quando os extratos chegarem, os gastos já entram na viagem certa.</p>
    <div class="row"><input id="tripName" placeholder="Destino (ex.: Recife)" style="width:200px"><label>de <input type="date" id="tripFrom"></label><label>até <input type="date" id="tripTo"></label><button class="primary" id="tripAdd">Adicionar viagem</button></div>
-   <p class="muted" style="font-size:12px;margin:10px 0 0">Ficam de fora, mesmo dentro das datas: contas fixas (moradia, contas da casa, faxina, assinaturas, tarifas) , compras online (Mercado Livre, Amazon, Shopee…) e parcelas de compras feitas antes da viagem (ex.: a 4ª parcela de algo antigo que caiu na fatura). Se você trocar a categoria de um gasto à mão, ele sai da viagem. Para incluir algo comprado antes (hotel, passagem), mude a categoria do lançamento para <b>Viagens</b> e escolha a viagem.</p></div>`;
+   <p class="muted" style="font-size:12px;margin:10px 0 0">Ficam de fora, mesmo dentro das datas: contas fixas (moradia, contas da casa, faxina, assinaturas, tarifas) , compras online (Mercado Livre, Amazon, Shopee…) e parcelas de compras feitas antes da viagem (ex.: a 4ª parcela de algo antigo que caiu na fatura). Compra parcelada feita na viagem conta pelo valor inteiro. Para tirar um gasto, use o ✕ na lista da viagem; para incluir algo comprado antes (hotel, passagem), aceite a sugestão ou mude a categoria do lançamento para <b>Viagens</b>.</p></div>`;
   if(!trips.length)return h+`<div class="card empty">${pig(5)}<h2>Nenhuma viagem cadastrada ainda</h2><p class="muted">Cadastre a próxima e o porquinho cuida do resto.</p></div>`;
-  const all=state.txs.filter(t=>t.trip), totAll=-all.reduce((a,t)=>a+t.amount,0);
+  const C=new Map(trips.map(x=>[x,custoViagem(x)])),totAll=[...C.values()].reduce((a,c)=>a+c.total,0);
   h+=`<div class="grid g4" style="margin-bottom:18px">
     <div class="card kpi">${KICO.bag}<div class="lbl">Gasto em viagens</div><div class="val">${fmt0(totAll)}</div><div class="sub">${trips.length} viagem(ns) cadastrada(s)</div></div>
-    <div class="card kpi">${KICO.coin}<div class="lbl">Média por dia viajando</div><div class="val">${(()=>{const done=trips.filter(x=>tripStatus(x)[0]!=='futura');const d=done.reduce((a,x)=>a+daysBetween(x.from,x.to),0);return d?fmt0(totAll/d):'—';})()}</div><div class="sub">considerando as viagens já feitas</div></div></div>`;
+    <div class="card kpi">${KICO.coin}<div class="lbl">Média por dia viajando</div><div class="val">${(()=>{const done=trips.filter(x=>tripStatus(x)[0]!=='futura');const d=done.reduce((a,x)=>a+daysBetween(x.from,x.to),0);return d?fmt0(done.reduce((a,x)=>a+C.get(x).total,0)/d):'—';})()}</div><div class="sub">considerando as viagens já feitas</div></div></div>`;
+  const nomeCat=c=>c==='viagem'?'Hospedagem, passagens e passeios':catById(c).name;
   trips.forEach(x=>{
-    const L=state.txs.filter(t=>t.trip===x.name).sort((a,b)=>a.date.localeCompare(b.date));
-    const tot=-L.reduce((a,t)=>a+t.amount,0),[st,cl]=tripStatus(x),dias=daysBetween(x.from,x.to);
-    const by={};L.forEach(t=>{const c=t.catOrig||'viagem';by[c]=(by[c]||0)-t.amount;});
+    const c=C.get(x),L=c.L,tot=c.total,[st,cl]=tripStatus(x),dias=daysBetween(x.from,x.to);
+    const by={};L.forEach(t=>{const k=t.catOrig||'viagem';by[k]=(by[k]||0)-t.amount;});c.futuras.forEach(f=>{by[f.cat]=(by[f.cat]||0)+f.val;});
     const parts=Object.entries(by).sort((a,b)=>b[1]-a[1]),mx=Math.max(1,...parts.map(p=>p[1]));
-    const nomeCat=c=>c==='viagem'?'Hospedagem, passagens e passeios':catById(c).name;
-    const i=state.settings.trips.indexOf(x);
+    const i=state.settings.trips.indexOf(x),sug=sugestoesViagem(x),rp=reembolsosPossiveis(x);
+    const extra=[c.aPagar>0.5?`${fmt0(c.aPagar)} ainda vão cair na fatura`:'',c.reemb>0.5?`− ${fmt0(c.reemb)} de reembolsos`:''].filter(Boolean).join(' · ');
+    const dm=d=>d.slice(8,10)+'/'+d.slice(5,7);
     h+=`<div class="card"><div class="row"><div><h2 style="font-size:19px">✈️ ${esc(x.name)} <span class="badge ${cl}" style="vertical-align:3px">${st}</span></h2>
-      <p class="hint" style="margin:0">${x.from.split('-').reverse().join('/')} a ${x.to.split('-').reverse().join('/')} · ${dias} dia(s) · ${L.length} gasto(s)</p></div><span class="spacer"></span>
+      <p class="hint" style="margin:0">${x.from.split('-').reverse().join('/')} a ${x.to.split('-').reverse().join('/')} · ${dias} dia(s) · ${L.length} gasto(s)${extra?'<br>'+extra:''}</p></div><span class="spacer"></span>
       <div style="text-align:right"><div class="kpi"><div class="val">${fmt0(tot)}</div><div class="sub">${L.length?fmt0(tot/dias)+' por dia':'nenhum gasto ainda'}</div></div></div></div>
-      ${parts.length?`<div class="bars" style="margin-top:12px">${parts.map(([c,v])=>`<div class="b" style="cursor:default"><div class="nm"><span class="cico" style="background:${catById(c==='viagem'?'viagem':c).color}33">${ico(c)}</span>${esc(nomeCat(c))}</div><div class="track"><div class="fill" style="width:${v/mx*100}%;background:${catById(c).color}"></div></div><div class="num">${fmt(v)}</div><div class="delta num muted">${pct(v/tot)}</div></div>`).join('')}</div>`:''}
+      ${parts.length?`<div class="bars" style="margin-top:12px">${parts.map(([k,v])=>`<div class="b" style="cursor:default"><div class="nm"><span class="cico" style="background:${catById(k).color}33">${ico(k)}</span>${esc(nomeCat(k))}</div><div class="track"><div class="fill" style="width:${v/mx*100}%;background:${catById(k).color}"></div></div><div class="num">${fmt(v)}</div><div class="delta num muted">${pct(v/(c.gasto||1))}</div></div>`).join('')}</div>`:''}
+      ${sug.length?`<div class="tv-sec"><div class="tv-tit">💡 Parecem ser desta viagem (compras de antes)</div>${sug.map(g=>`<div class="tv-lin"><div class="d">${esc(g.t.desc.replace(/\s*\(?parcela.*$/i,''))}<div class="s">${dm(g.d)}/${g.d.slice(2,4)} · ${esc(acctById(g.t.acct).name)}${g.de>1?' · '+g.de+'x':''}</div></div><b class="num">${fmt0(g.val)}</b><button class="small tSugOk" data-i="${i}" data-id="${esc(g.t.id)}">incluir</button><button class="small tv-x tSugNo" data-i="${i}" data-id="${esc(g.t.id)}" title="não é desta viagem">✕</button></div>`).join('')}</div>`:''}
+      ${rp.length?`<div class="tv-sec"><div class="tv-tit">↩️ Recebidos durante a viagem: algum é reembolso?</div>${rp.map(t=>`<div class="tv-lin"><div class="d">${esc(t.desc)}<div class="s">${dm(t.date)} · ${esc(acctById(t.acct).name)}</div></div><b class="num">${fmt0(t.amount)}</b><button class="small tReOk" data-i="${i}" data-id="${esc(t.id)}">é reembolso</button><button class="small tv-x tReNo" data-i="${i}" data-id="${esc(t.id)}" title="não é">✕</button></div>`).join('')}</div>`:''}
       <div class="row" style="margin-top:12px">
         <label>de <input type="date" class="tFrom" data-i="${i}" value="${x.from}"></label><label>até <input type="date" class="tTo" data-i="${i}" value="${x.to}"></label>
         <span class="spacer"></span>${L.length?`<button class="small tSee" data-n="${esc(x.name)}">ver lançamentos</button>`:''}<button class="small danger tDel" data-i="${i}">remover viagem</button></div>
-      ${L.length?`<details><summary>Lista de gastos</summary><table>${L.map(t=>`<tr><td>${t.date.slice(8,10)}/${t.date.slice(5,7)}</td><td>${esc(t.desc)}<div class="muted" style="font-size:12px">${ico(t.catOrig||'viagem')} ${esc(nomeCat(t.catOrig||'viagem'))} · ${esc(acctById(t.acct).name)}</div></td><td class="num">${fmt(-t.amount)}</td></tr>`).join('')}</table></details>`:''}</div>`;
+      ${L.length||c.R.length?`<details><summary>Lista de gastos</summary>${L.map(t=>`<div class="tv-lin"><div class="d">${esc(t.desc)}<div class="s">${dm(t.date)} · ${ico(t.catOrig||'viagem')} ${esc(nomeCat(t.catOrig||'viagem'))} · ${esc(acctById(t.acct).name)}${t.month>curMonth()?' · fatura de '+ml(t.month):''}</div></div><b class="num">${fmt(-t.amount)}</b><button class="small tv-x tOut" data-id="${esc(t.id)}" title="tirar da viagem">✕</button></div>`).join('')}
+        ${c.futuras.map(f=>`<div class="tv-lin fut"><div class="d">${esc(f.t.desc.replace(/\s*\(?parcela.*$/i,''))}<div class="s">mais ${f.n} parcela(s) que ainda não apareceram na fatura</div></div><b class="num">${fmt(f.val)}</b></div>`).join('')}
+        ${c.R.map(t=>`<div class="tv-lin re"><div class="d">↩️ ${esc(t.desc)}<div class="s">${dm(t.date)} · reembolso</div></div><b class="num">− ${fmt(t.amount)}</b><button class="small tv-x tReOut" data-id="${esc(t.id)}" title="não é reembolso">✕</button></div>`).join('')}</details>`:''}</div>`;
   });
   return h;
 }
@@ -1177,7 +1238,17 @@ bind.viagens=()=>{
     if((state.settings.trips||[]).some(x=>x.name.toLowerCase()===name.toLowerCase())){toast('Já existe uma viagem com esse nome');return;}
     (state.settings.trips||(state.settings.trips=[])).push({name,from,to});re('Viagem adicionada ✈️');};
   document.querySelectorAll('.tFrom,.tTo').forEach(inp=>inp.onchange=()=>{const x=state.settings.trips[+inp.dataset.i];const k=inp.classList.contains('tFrom')?'from':'to';const old=x[k];x[k]=inp.value;if(!x.from||!x.to||x.to<x.from){x[k]=old;toast('Datas inválidas');render();return;}re('Datas atualizadas');});
-  document.querySelectorAll('.tDel').forEach(b=>b.onclick=()=>{if(!confirm('Remover esta viagem? Os gastos voltam para as categorias de antes.'))return;state.settings.trips.splice(+b.dataset.i,1);re('Viagem removida');});
+  document.querySelectorAll('.tDel').forEach(b=>b.onclick=()=>{if(!confirm('Remover esta viagem? Os gastos voltam para as categorias de antes.'))return;
+    const x=state.settings.trips[+b.dataset.i];
+    for(const t of state.txs){if(t.trip===x.name){if(t.catOrig){t.cat=t.catOrig;delete t.catOrig;}delete t.trip;delete t.tripManual;}if(t.reemb===x.name)delete t.reemb;}
+    state.settings.trips.splice(+b.dataset.i,1);re('Viagem removida');});
+  const txId=id=>state.txs.find(t=>t.id===id),viag=b=>state.settings.trips[+b.dataset.i];
+  document.querySelectorAll('.tSugOk').forEach(b=>b.onclick=()=>{const t=txId(b.dataset.id);if(!t)return;const n=colocarNaViagem(t,viag(b).name);re((n>1?n+' parcelas incluídas':'Incluído')+' ✈️');});
+  document.querySelectorAll('.tSugNo').forEach(b=>b.onclick=()=>{const t=txId(b.dataset.id),x=viag(b);if(!t)return;x.ignora=[...new Set([...(x.ignora||[]),...parcelasDaCompra(t).map(y=>y.id)])];re();});
+  document.querySelectorAll('.tReOk').forEach(b=>b.onclick=()=>{const t=txId(b.dataset.id);if(!t)return;t.reemb=viag(b).name;re('Reembolso descontado da viagem');});
+  document.querySelectorAll('.tReNo').forEach(b=>b.onclick=()=>{const t=txId(b.dataset.id),x=viag(b);if(!t)return;x.ignora=[...new Set([...(x.ignora||[]),t.id])];re();});
+  document.querySelectorAll('.tReOut').forEach(b=>b.onclick=()=>{const t=txId(b.dataset.id);if(!t)return;delete t.reemb;re('Reembolso tirado');});
+  document.querySelectorAll('.tOut').forEach(b=>b.onclick=()=>{const t=txId(b.dataset.id);if(!t)return;const n=tirarDaViagem(t);re((n>1?n+' parcelas tiradas':'Tirado')+' da viagem');});
   document.querySelectorAll('.tSee').forEach(b=>b.onclick=()=>{ui.f={month:'',acct:'',cat:'viagem',q:''};ui.tab='lanc';location.hash='lanc';render();});
 };
 
@@ -1736,6 +1807,6 @@ agendarCopiaCelular(5000);
 window.addEventListener('hashchange',()=>{const t=location.hash.slice(1);if(t&&t!==ui.tab){ui.tab=t;render();}});
 render();
 </script>
-<script src="celular.js?v=5ea9b3b6"></script>
+<script src="celular.js?v=f9974145"></script>
 </body>
 </html>
