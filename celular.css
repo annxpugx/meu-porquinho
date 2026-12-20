@@ -41,6 +41,7 @@
   nav#nav button .ni { font-size: 21px !important; width: auto !important; line-height: 1.1; }
   nav#nav button.on { background: #fff0f6 !important; box-shadow: none !important; }
   nav#nav button .nl-longo { display: none; }
+  nav#nav button[data-tab="plano"], nav#nav button[data-tab="config"] { display: none !important; } /* abas do computador */
 
   /* ---------- conteúdo ---------- */
   main { padding: 12px 12px calc(env(safe-area-inset-bottom) + 92px) !important; max-width: 100% !important; overflow-x: hidden; }

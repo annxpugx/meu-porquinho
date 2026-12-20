@@ -236,6 +236,7 @@ const renderOrig = render;
 window.render = function () { const r = renderOrig.apply(this, arguments); try { enxugar(); } catch (e) {} return r; };
 botaoMenu();
 { const br = document.querySelector('.side .brand'); if (br) br.innerHTML = 'Meu Porquinho'; }
+if (innerWidth <= 860 && ['plano', 'config'].includes(ui.tab)) { ui.tab = 'mes'; location.hash = 'mes'; } // abas que ficam só no computador
 { const h = new Date(); ui.month = h.getFullYear() + '-' + String(h.getMonth() + 1).padStart(2, '0'); } // abre no mês de hoje
 render();
 if (sessionStorage.getItem('mpAplicar')) { // logo depois de trazer o pacote: monta com a última sincronização do computador
