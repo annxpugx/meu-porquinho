@@ -467,8 +467,11 @@ function escolherViagem(t){
 function applyTrips(){
   const trips=state.settings.trips||[];let n=0;const compra=comprasCartao();
   for(const t of state.txs){
-    let tr=trips.find(x=>x.from&&x.to&&t.date>=x.from&&t.date<=x.to);
-    if(tr&&acctById(t.acct).kind==='card'&&t.amount<0){const c=compra(t);if(c.antiga||c.date<tr.from)tr=null;}
+    // no cartão vale a data da COMPRA: se ela foi feita na viagem, as parcelas seguintes entram junto,
+    // mesmo quando o banco põe nelas a data do mês da fatura; parcelas de compra antiga ficam de fora
+    let dia=t.date;
+    if(acctById(t.acct).kind==='card'&&t.amount<0){const c=compra(t);dia=c.antiga?'':c.date;}
+    const tr=dia&&trips.find(x=>x.from&&x.to&&dia>=x.from&&dia<=x.to);
     const base=t.catOrig||t.cat;
     const ok=tr&&!t.tripManual&&catById(base).type==='expense'&&!TRIP_SKIP.has(base)&&!TRIP_ONLINE.test(t.desc);
     if(ok){ if(t.cat!=='viagem'){t.catOrig=t.cat;t.cat='viagem';} if(t.trip!==tr.name){t.trip=tr.name;} n++; }
@@ -1149,7 +1152,7 @@ function viewTrips(){
     <div class="card kpi">${KICO.bag}<div class="lbl">Gasto em viagens</div><div class="val">${fmt0(totAll)}</div><div class="sub">${trips.length} viagem(ns) cadastrada(s)</div></div>
     <div class="card kpi">${KICO.coin}<div class="lbl">Média por dia viajando</div><div class="val">${(()=>{const done=trips.filter(x=>tripStatus(x)[0]!=='futura');const d=done.reduce((a,x)=>a+daysBetween(x.from,x.to),0);return d?fmt0(totAll/d):'—';})()}</div><div class="sub">considerando as viagens já feitas</div></div></div>`;
   trips.forEach(x=>{
-    const L=state.txs.filter(t=>t.trip===x.name&&(t.tripManual||(t.date>=x.from&&t.date<=x.to))).sort((a,b)=>a.date.localeCompare(b.date));
+    const L=state.txs.filter(t=>t.trip===x.name).sort((a,b)=>a.date.localeCompare(b.date));
     const tot=-L.reduce((a,t)=>a+t.amount,0),[st,cl]=tripStatus(x),dias=daysBetween(x.from,x.to);
     const by={};L.forEach(t=>{const c=t.catOrig||'viagem';by[c]=(by[c]||0)-t.amount;});
     const parts=Object.entries(by).sort((a,b)=>b[1]-a[1]),mx=Math.max(1,...parts.map(p=>p[1]));
