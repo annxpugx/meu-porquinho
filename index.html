@@ -198,7 +198,7 @@ th.sortable{cursor:pointer;user-select:none;white-space:nowrap}th.sortable:hover
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 @media (max-width:860px){body{flex-direction:column}.side{width:auto;height:auto;position:static;flex-direction:row;flex-wrap:wrap;align-items:center}nav{flex-direction:row;flex-wrap:wrap}.side-foot{display:none}main{padding:16px}.bars .b{grid-template-columns:130px 1fr 90px}.bars .b .delta{display:none}.g2{grid-template-columns:1fr}}
 </style>
-<link rel="stylesheet" href="celular.css?v=d1eae90c">
+<link rel="stylesheet" href="celular.css?v=5ea9b3b6">
 </head>
 <body>
 <aside class="side">
@@ -220,7 +220,7 @@ th.sortable{cursor:pointer;user-select:none;white-space:nowrap}th.sortable:hover
 <main id="app"></main>
 <div id="modal"><div class="box" id="modalBox"></div></div>
 <div id="toast"></div>
-<script src="leitor.js?v=d1eae90c"></script>
+<script src="leitor.js?v=5ea9b3b6"></script>
 <script>
 'use strict';
 // ====================== Configuração padrão ======================
@@ -445,13 +445,24 @@ function comprasCartao(){
     return {date:primeira,antiga:nums.length>0&&Math.min(...nums)>1}; // antiga: nem a 1ª parcela que temos é a 1ª da compra
   };
 }
-// gasto posto em Viagens à mão (ex.: hotel ou passagem comprados antes): pergunta de qual viagem ele é
+// as parcelas da mesma compra (mesmo cartão, mesma loja, mesmo valor por mês — até R$ 1 de diferença)
+function parcelasDaCompra(t){
+  if(acctById(t.acct).kind!=='card'||!(t.amount<0))return [t];
+  const m=PARC_N.exec(t.desc||''),k=chaveCompra(t);
+  const L=state.txs.filter(x=>x.acct===t.acct&&x.amount<0&&chaveCompra(x)===k&&Math.abs(x.amount-t.amount)<=Math.max(1,-t.amount*0.02)&&(m?PARC_N.test(x.desc||''):true));
+  if(!m&&new Set(L.map(x=>x.date.slice(0,7))).size<2)return [t]; // sem "Parcela" e sem repetir em outros meses: compra única
+  return L.length?L:[t];
+}
+// gasto posto em Viagens à mão (ex.: hotel ou passagem comprados antes): pergunta de qual viagem ele é.
+// Se for uma compra parcelada, todas as parcelas vão juntas.
 function escolherViagem(t){
-  const T=(state.settings.trips||[]).filter(x=>x.name);if(!T.length)return;
+  const T=(state.settings.trips||[]).filter(x=>x.name);if(!T.length){toast('Cadastre a viagem primeiro em Viagens ✈️');return false;}
+  const L=parcelasDaCompra(t),extra=L.length>1?' (com as '+L.length+' parcelas)':'';
   let i=0;
-  if(T.length>1){const r=prompt('De qual viagem é este gasto?\n'+T.map((x,k)=>(k+1)+') '+x.name+' ('+x.from.split('-').reverse().join('/')+')').join('\n')+'\n\nDigite o número (vazio = nenhuma):','');i=parseInt(r,10)-1;if(!(i>=0&&i<T.length))return;}
-  else if(!confirm('Colocar este gasto na viagem "'+T[0].name+'"?'))return;
-  t.trip=T[i].name;t.tripManual=true;delete t.catOrig;toast('Gasto colocado em '+T[i].name+' ✈️');
+  if(T.length>1){const r=prompt('De qual viagem é este gasto'+extra+'?\n'+T.map((x,k)=>(k+1)+') '+x.name+' ('+x.from.split('-').reverse().join('/')+')').join('\n')+'\n\nDigite o número (vazio = nenhuma):','');i=parseInt(r,10)-1;if(!(i>=0&&i<T.length))return false;}
+  else if(!confirm('Colocar este gasto'+extra+' na viagem "'+T[0].name+'"?'))return false;
+  for(const x of L){if(x.cat!=='viagem'&&!x.catOrig)x.catOrig=x.cat;x.cat='viagem';x.trip=T[i].name;x.tripManual=true;x.locked=true;x.userSet=true;}
+  toast((L.length>1?L.length+' parcelas colocadas':'Gasto colocado')+' em '+T[i].name+' ✈️');return true;
 }
 function applyTrips(){
   const trips=state.settings.trips||[];let n=0;const compra=comprasCartao();
@@ -1722,6 +1733,6 @@ agendarCopiaCelular(5000);
 window.addEventListener('hashchange',()=>{const t=location.hash.slice(1);if(t&&t!==ui.tab){ui.tab=t;render();}});
 render();
 </script>
-<script src="celular.js?v=d1eae90c"></script>
+<script src="celular.js?v=5ea9b3b6"></script>
 </body>
 </html>

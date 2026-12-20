@@ -329,6 +329,11 @@ function listaMeses(itens, cor) { // [{m, v}] → linhas mês | barra | valor
   const mx = Math.max(1, ...itens.map(x => x.v));
   return `<div class="mp-lista">${itens.map(x => `<div class="mp-lin"><div class="mp-m">${ml(x.m)}</div><div class="mp-bs"><i style="width:${Math.max(x.v ? 2 : 0, x.v / mx * 100)}%;background:${cor}"></i></div><div class="mp-v">${x.v ? fmtK(x.v) : '—'}</div></div>`).join('')}</div>`;
 }
+// acha um lançamento de uma compra parcelada (para ligar a compra inteira a uma viagem)
+function txDaParcela(x) {
+  const k = chaveCompra({ acct: x.acct, desc: x.desc });
+  return state.txs.find(t => t.acct === x.acct && t.amount < 0 && chaveCompra(t) === k && Math.abs(-t.amount - x.val) <= Math.max(1, x.val * 0.02)) || null;
+}
 const viewParcOrig = viewInstallments;
 viewInstallments = function () {
   const h = viewParcOrig(); if (!CEL()) return h;
@@ -339,16 +344,26 @@ viewInstallments = function () {
   while (prox.length > 1 && !prox[prox.length - 1].v) prox.pop(); // sem os meses já livres no fim
   const lista = (todasParc ? act : act.slice(0, 8)).map(x => {
     const pago = Math.max(0, Math.min(x.t, monthsDiff(x.start, cur))), c = catById(x.cat).color;
+    const tx = txDaParcela(x), viagem = tx && tx.trip;
     return `<div class="mp-parc"><div class="mp-pt"><span>${ico(x.cat)} ${esc(x.desc.replace(/\s*\(?parcela.*$/i, ''))}</span><b>${fmt0(x.val)}</b></div>
       <div class="mp-pb"><i style="width:${pago / x.t * 100}%;background:${c}"></i></div>
-      <div class="mp-ps">${esc(acctById(x.acct).name)} · ${pago}/${x.t} · até ${ml(x.end)}</div></div>`;
+      <div class="mp-ps"><span>${esc(acctById(x.acct).name)} · ${pago}/${x.t} · até ${ml(x.end)}</span>
+        ${tx ? `<button class="mp-viag ${viagem ? 'on' : ''}" data-id="${esc(tx.id)}">✈️ ${viagem ? esc(viagem) : 'viagem'}</button>` : ''}</div></div>`;
   }).join('');
   return h.slice(0, corte) + `<div class="card"><h2>📆 Próximos meses</h2>${listaMeses(prox, '#b49bff')}</div>
     <div class="card"><h2>🧾 Parcelas ativas (${act.length})</h2>${lista}
     ${act.length > 8 ? `<button class="mp-vertodas" id="mpTodasParc">${todasParc ? 'mostrar menos' : 'ver todas (' + act.length + ')'}</button>` : ''}</div>`;
 };
 const bindParcOrig = bind.parcelas;
-bind.parcelas = function () { if (bindParcOrig) bindParcOrig.apply(this, arguments); const b = document.getElementById('mpTodasParc'); if (b) b.onclick = () => { todasParc = !todasParc; render(); }; };
+bind.parcelas = function () { if (bindParcOrig) bindParcOrig.apply(this, arguments); const b = document.getElementById('mpTodasParc'); if (b) b.onclick = () => { todasParc = !todasParc; render(); };
+  document.querySelectorAll('.mp-viag').forEach(v => v.onclick = () => {
+    const t = state.txs.find(x => x.id === v.dataset.id); if (!t) return;
+    if (t.trip && t.tripManual && confirm('Tirar esta compra da viagem "' + t.trip + '"?')) {
+      for (const x of parcelasDaCompra(t)) { if (x.catOrig) x.cat = x.catOrig; delete x.catOrig; delete x.trip; x.tripManual = true; }
+      save(); render(); toast('Compra tirada da viagem'); return;
+    }
+    if (escolherViagem(t)) { save(); render(); }
+  }); };
 const viewAnoOrig = viewYear;
 viewYear = function () {
   const h = viewAnoOrig(); if (!CEL()) return h;
