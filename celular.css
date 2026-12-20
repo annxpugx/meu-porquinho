@@ -109,4 +109,10 @@
   table.tx td:nth-child(6) { grid-area: val; font-weight: 800; align-self: start; }
   table.tx td:nth-child(7) { grid-area: del; margin-top: 4px; }
   table.tx td:nth-child(7) button { min-height: 34px; min-width: 34px; }
+
+  /* menos texto: sem faixa de título, subtítulos nem explicações (a aba já diz onde você está) */
+  main > .hero { display: none !important; }
+  .card .hint, main > p, .card > p.muted, .card > .muted:not(table *), small.muted, .tag[title="categoria automática"] { display: none !important; }
+  .kpi .sub { font-size: 11.5px !important; }
+  main:has(#mpPacote) .card .hint { display: block !important; } /* na tela de bancos, as instruções continuam */
 }

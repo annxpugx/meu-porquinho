@@ -223,6 +223,17 @@ function botaoMenu() {
   });
   const pe = document.querySelector('.side-foot span:last-child'); if (pe) pe.textContent = 'Seus dados ficam só neste celular';
 }
+// menos é mais: no celular, some o que não ajuda a decidir nada
+const ESCONDER = ['Por conta e cartão'];
+function enxugar() {
+  if (innerWidth > 860) return;
+  document.querySelectorAll('main .card').forEach(c => { const h = c.querySelector('h2'); if (h && ESCONDER.some(t => h.textContent.includes(t))) c.style.display = 'none'; });
+  document.querySelectorAll('.bars .b').forEach(b => { const n = b.querySelector('.num:not(.delta)'); if (n && /^-?R\$\s0,00$/.test(n.textContent.replace(/\u00a0/g, ' ').trim())) b.style.display = 'none'; });
+  const w = document.createTreeWalker(document.querySelector('main'), NodeFilter.SHOW_TEXT);
+  for (let t; (t = w.nextNode());) if (t.nodeValue.includes('quanto mais você classifica')) t.nodeValue = '';
+}
+const renderOrig = render;
+window.render = function () { const r = renderOrig.apply(this, arguments); try { enxugar(); } catch (e) {} return r; };
 botaoMenu();
 { const br = document.querySelector('.side .brand'); if (br) br.innerHTML = 'Meu Porquinho'; }
 { const h = new Date(); ui.month = h.getFullYear() + '-' + String(h.getMonth() + 1).padStart(2, '0'); } // abre no mês de hoje
