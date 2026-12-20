@@ -310,6 +310,7 @@ viewInstallments = function () {
   const cur = curMonth(), act = installmentGroups().filter(g => g.end >= cur).sort((a, b) => b.val - a.val || a.end.localeCompare(b.end));
   const noMes = m => act.filter(g => g.start <= m && g.end >= m).reduce((a, g) => a + g.val, 0);
   const prox = []; for (let k = 0; k < 12; k++) { const m = addMonth(cur, k); prox.push({ m, v: noMes(m) }); }
+  while (prox.length > 1 && !prox[prox.length - 1].v) prox.pop(); // sem os meses já livres no fim
   const lista = (todasParc ? act : act.slice(0, 8)).map(x => {
     const pago = Math.max(0, Math.min(x.t, monthsDiff(x.start, cur))), c = catById(x.cat).color;
     return `<div class="mp-parc"><div class="mp-pt"><span>${ico(x.cat)} ${esc(x.desc.replace(/\s*\(?parcela.*$/i, ''))}</span><b>${fmt0(x.val)}</b></div>
@@ -347,5 +348,37 @@ if (sessionStorage.getItem('mpAplicar')) { // logo depois de trazer o pacote: mo
   sessionStorage.removeItem('mpAplicar');
   (async () => { try { const d = await kvGet('ultimaSinc'); if (d) { await aplicar(d, await kvGet('historico') || { contas: {} }); render(); } } catch (e) { aviso(e.message); } })();
 }
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+// ---------------------------------------------------------------- puxar para atualizar
+// No app instalado o iPhone não tem o "arrastar para baixo" do Safari; este faz o mesmo:
+// procura versão nova do app e, com a chave da Pluggy, sincroniza os bancos.
+let swReg = null, recarregando = false;
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js').then(r => { swReg = r; }).catch(() => {});
+  const tinha = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (tinha && !recarregando) { recarregando = true; location.reload(); } });
+}
+async function atualizarTudo() {
+  try { if (swReg) await swReg.update(); } catch (e) {}
+  if (conectado()) await sincronizar(); else location.reload();
+}
+{
+  const ind = document.createElement('div'); ind.id = 'mpPuxa'; document.body.appendChild(ind);
+  const LIMITE = 75; let y0 = null, dy = 0;
+  const topo = () => (document.scrollingElement || document.documentElement).scrollTop <= 0;
+  addEventListener('touchstart', e => { y0 = (topo() && !P.rodando && e.touches.length === 1) ? e.touches[0].clientY : null; dy = 0; }, { passive: true });
+  addEventListener('touchmove', e => {
+    if (y0 == null) return; dy = e.touches[0].clientY - y0;
+    if (dy <= 0 || !topo()) { ind.className = ''; return; }
+    const d = Math.min(dy, 120);
+    ind.className = 'vis'; ind.style.transform = `translate(-50%, ${d * 0.6}px)`;
+    ind.textContent = dy > LIMITE ? '↻ solte para atualizar' : '↓ puxe para atualizar';
+  }, { passive: true });
+  addEventListener('touchend', () => {
+    if (y0 == null) return; y0 = null;
+    if (dy > LIMITE && topo()) {
+      ind.className = 'vis'; ind.textContent = '⏳ atualizando…';
+      atualizarTudo().finally(() => { ind.className = ''; });
+    } else ind.className = '';
+  }, { passive: true });
+}
 })();
