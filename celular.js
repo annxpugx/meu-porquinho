@@ -263,6 +263,10 @@ function enxugar() {
   });
   main.querySelectorAll('.grid').forEach(g => { if (!g.children.length) g.remove(); });
   main.querySelectorAll('.kpi .lbl').forEach(l => { const t = l.textContent.trim(); if (ROTULO[t]) l.textContent = ROTULO[t]; });
+  if (ui.tab === 'mes') main.querySelectorAll('.kpi').forEach(k => {  // tocar no número abre os lançamentos que entram nele
+    const t = (k.querySelector('.lbl') || {}).textContent || '', tipo = { Renda: 'income', Gastos: 'expense', Investido: 'invest' }[t.trim()];
+    if (!tipo) return; k.classList.add('mp-toca'); k.onclick = () => abrirLista(tipo, t.trim());
+  });
   main.querySelectorAll('.kpi .sub').forEach(s => { if (s.textContent.trim().length > 22) s.style.display = 'none'; });
   // categorias: só as que têm valor, e as 6 maiores (o resto fica num "ver todas")
   main.querySelectorAll('.bars').forEach(bs => {
@@ -296,6 +300,26 @@ function enxugar() {
   rolarGraficos(main);
 }
 function rolarGraficos(raiz) { requestAnimationFrame(() => raiz.querySelectorAll('.mp-rola').forEach(b => { b.scrollLeft = b.scrollWidth; })); }
+// lista dos lançamentos que formam a renda / os gastos / o investido do mês
+function abrirLista(tipo, titulo) {
+  const m = ui.month, sinal = tipo === 'income' ? 1 : -1;
+  const txs = summ(m).txs.filter(t => catById(t.cat).type === tipo);
+  const grupos = {};
+  for (const t of txs) (grupos[t.cat] = grupos[t.cat] || []).push(t);
+  const lista = Object.entries(grupos).map(([c, l]) => ({ c, l: l.sort((a, b) => sinal * (b.amount - a.amount)), tot: l.reduce((a, t) => a + sinal * t.amount, 0) }))
+    .sort((a, b) => b.tot - a.tot);
+  const total = lista.reduce((a, g) => a + g.tot, 0);
+  const dia = d => d ? d.slice(8, 10) + '/' + d.slice(5, 7) : '';
+  const el = document.createElement('div'); el.id = 'mpFolha';
+  el.innerHTML = `<div class="mp-fundo"></div><div class="mp-folha" role="dialog" aria-label="${esc(titulo)}">
+    <div class="mp-fcab"><div><div class="mp-ftit">${esc(titulo)} · ${ml(m)}</div><div class="mp-ftot">${fmt(total)}</div></div><button class="mp-fx" aria-label="Fechar">✕</button></div>
+    <div class="mp-fcorpo">${lista.length ? lista.map(g => `<div class="mp-fgrupo"><div class="mp-fgcab"><span>${ico(g.c)} ${esc(catById(g.c).name)}</span><b>${fmt(g.tot)}</b></div>
+      ${g.l.map(t => `<div class="mp-fitem"><div><div class="mp-fdesc">${esc(t.desc)}</div><div class="mp-fsub">${dia(t.date)} · ${esc(acctById(t.acct).name)}</div></div>
+        <div class="mp-fval ${t.amount < 0 ? 'neg' : 'pos'}">${fmt(t.amount)}</div></div>`).join('')}</div>`).join('') : '<p class="muted">Nada neste mês.</p>'}</div></div>`;
+  document.body.appendChild(el); document.body.style.overflow = 'hidden';
+  const fechar = () => { el.remove(); document.body.style.overflow = ''; };
+  el.querySelector('.mp-fundo').onclick = fechar; el.querySelector('.mp-fx').onclick = fechar;
+}
 // telas largas viram listas verticais no celular
 const fmtK = v => (v < 0 ? '-' : '') + (Math.abs(v) >= 1000 ? (Math.abs(v) / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' mil' : Math.round(Math.abs(v)));
 let todasParc = false;
