@@ -1,0 +1,112 @@
+/* Meu Porquinho no celular: layout próprio para telas estreitas (iPhone ~390px) */
+@media (max-width: 860px) {
+  html { -webkit-text-size-adjust: 100%; }
+  body { display: block !important; font-size: 15px; overflow-x: hidden; }
+
+  /* ---------- barra de cima: porquinho + título + sincronizar ---------- */
+  .side {
+    position: sticky !important; top: 0; z-index: 30; width: auto !important; height: auto !important;
+    display: flex !important; flex-direction: row !important; align-items: center; gap: 10px !important;
+    padding: calc(env(safe-area-inset-top) + 8px) 14px 8px !important;
+    background: rgba(255, 240, 246, .97) !important; /* sem blur aqui: ele prenderia o menu de baixo dentro da barra */
+    border-right: 0 !important; border-bottom: 1.5px solid #fbe3ee;
+  }
+  .side .logo { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; }
+  .side .logo .piggy { transform: scale(.62); transform-origin: left center; margin-right: -18px; flex: none; }
+  .side .brand { font-size: 16px !important; white-space: nowrap; }
+  .side .brand br { display: none; }
+  .side .brand small { font-size: 10px !important; margin-top: 1px !important; }
+  .side .side-foot { display: none !important; }
+  #mpSync {
+    flex: none; border: 0; border-radius: 99px; padding: 9px 14px !important; font: inherit; font-size: 14px; font-weight: 800;
+    background: linear-gradient(135deg, #ff8fb5, #c79bff); color: #fff; box-shadow: 0 3px 0 #e57aa3; cursor: pointer;
+  }
+  #mpSync:active { transform: translateY(2px); box-shadow: 0 1px 0 #e57aa3; }
+
+  /* ---------- menu embaixo, como app ---------- */
+  nav#nav {
+    position: fixed !important; left: 0; right: 0; bottom: 0; z-index: 40;
+    display: flex !important; flex-direction: row !important; flex-wrap: nowrap !important; gap: 0 !important;
+    overflow-x: auto; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; scrollbar-width: none;
+    padding: 6px 6px calc(env(safe-area-inset-bottom) + 6px) !important;
+    background: rgba(255, 255, 255, .94); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
+    border-top: 1.5px solid #fbe3ee; box-shadow: 0 -4px 18px #f5c6da40;
+  }
+  nav#nav::-webkit-scrollbar { display: none; }
+  nav#nav button {
+    flex: 0 0 auto !important; min-width: 66px; display: flex !important; flex-direction: column !important; align-items: center;
+    gap: 2px !important; padding: 5px 6px !important; border-radius: 14px !important;
+    font-size: 11px !important; line-height: 1.15; text-align: center !important; white-space: nowrap; transform: none !important;
+  }
+  nav#nav button .ni { font-size: 21px !important; width: auto !important; line-height: 1.1; }
+  nav#nav button.on { background: #fff0f6 !important; box-shadow: none !important; }
+  nav#nav button .nl-longo { display: none; }
+
+  /* ---------- conteúdo ---------- */
+  main { padding: 12px 12px calc(env(safe-area-inset-bottom) + 92px) !important; max-width: 100% !important; overflow-x: hidden; }
+  .hero { padding: 14px 16px !important; border-radius: 20px !important; margin-bottom: 12px !important; min-height: 0 !important; }
+  .hero h1 { font-size: 22px !important; }
+  .hero p { font-size: 13px; }
+  .hero .walker, .hero .cloud.c3 { display: none; }
+
+  .grid { gap: 10px !important; min-width: 0; }
+  .grid > * { min-width: 0; }
+  .g4 { grid-template-columns: 1fr 1fr !important; }
+  .g2, .g3 { grid-template-columns: 1fr !important; }
+  .card { padding: 14px !important; border-radius: 18px !important; margin-bottom: 12px !important; box-shadow: 0 4px 0 var(--shadow) !important; }
+  .grid > .card { margin-bottom: 0 !important; }
+  .grid { margin-bottom: 12px; }
+  .card h2 { font-size: 16px !important; }
+  .card .hint { font-size: 12.5px !important; }
+
+  /* números de destaque: ícone pequeno no canto, sem cobrir o texto */
+  .kpi { padding: 12px 12px 12px !important; }
+  .kpi .kico { transform: scale(.75); transform-origin: top right; top: 8px !important; right: 8px !important; opacity: .9; }
+  .kpi .lbl { font-size: 12px !important; padding-right: 26px; line-height: 1.25; }
+  .kpi .val { font-size: 21px !important; letter-spacing: -.02em; }
+  .kpi .sub { font-size: 12px !important; line-height: 1.35; }
+
+  /* categorias: nome em cima, barra e valor embaixo */
+  .bars .b {
+    grid-template-columns: minmax(0, 1fr) auto !important; grid-template-areas: "nm num" "tr tr";
+    gap: 4px 10px !important; padding: 8px 4px !important;
+  }
+  .bars .b .nm { grid-area: nm; white-space: normal !important; overflow: visible !important; display: flex; align-items: center; gap: 8px; }
+  .bars .b .track { grid-area: tr; height: 10px !important; }
+  .bars .b > .num:not(.delta) { grid-area: num; font-weight: 700; }
+  .bars .b .delta { display: none !important; }
+
+  /* tabelas */
+  table { font-size: 13.5px; }
+  th, td { padding: 8px 6px !important; }
+  th { font-size: 10.5px !important; letter-spacing: .04em !important; }
+  td.num, th.num, td .num { white-space: nowrap; }
+  .tx td.desc { max-width: none !important; min-width: 140px; }
+  .card:has(table) { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+
+  /* campos e botões com tamanho de dedo */
+  select, input, textarea { font-size: 16px !important; } /* evita o zoom automático do iPhone */
+  button, .btn, .pill { min-height: 38px; }
+  .pill { padding: 7px 12px !important; }
+  .row { flex-wrap: wrap; }
+
+  /* lista de lançamentos: cada linha vira um cartãozinho */
+  table.tx thead, table.tx tr:has(> th) { display: none; }
+  table.tx, table.tx tbody { display: block; }
+  table.tx tr {
+    display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 8px; row-gap: 2px; align-items: center;
+    grid-template-areas: "desc desc val" "data conta conta" "cat cat del";
+    padding: 10px 2px; border-bottom: 1.5px dashed #f6e4ee;
+  }
+  table.tx tr:last-child { border-bottom: 0; }
+  table.tx td { border: 0 !important; padding: 0 !important; }
+  table.tx td:nth-child(1) { grid-area: data; font-size: 12px; color: var(--muted); }
+  table.tx td:nth-child(2) { display: none; }
+  table.tx td:nth-child(3) { grid-area: conta; font-size: 12px !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  table.tx td:nth-child(4) { grid-area: desc; min-width: 0 !important; font-weight: 600; line-height: 1.3; }
+  table.tx td:nth-child(5) { grid-area: cat; margin-top: 4px; }
+  table.tx td:nth-child(5) select { width: 100%; max-width: none !important; font-size: 14px !important; padding: 6px 8px; }
+  table.tx td:nth-child(6) { grid-area: val; font-weight: 800; align-self: start; }
+  table.tx td:nth-child(7) { grid-area: del; margin-top: 4px; }
+  table.tx td:nth-child(7) button { min-height: 34px; min-width: 34px; }
+}

@@ -212,12 +212,20 @@ bind.importar = function () {
 // botão de sincronizar sempre à mão, no menu
 function botaoMenu() {
   const nav = document.getElementById('nav'); if (!nav || document.getElementById('mpSync')) return;
-  const b = document.createElement('button'); b.id = 'mpSync'; b.textContent = '🔄 Sincronizar'; b.style.fontWeight = '800';
-  b.onclick = e => { e.stopPropagation(); sincronizar(); }; nav.insertBefore(b, nav.firstChild);
-  const imp = nav.querySelector('button[data-tab="importar"]'); if (imp) imp.innerHTML = '<span class="ni">🔗</span>Bancos e sincronização';
+  const b = document.createElement('button'); b.id = 'mpSync'; b.textContent = '🔄 Sincronizar';
+  b.onclick = e => { e.stopPropagation(); sincronizar(); };
+  const side = document.querySelector('.side'); if (side) side.appendChild(b); else nav.insertBefore(b, nav.firstChild);
+  const curto = { mes: 'Mês', ano: '12 meses', lanc: 'Lançamentos', parcelas: 'Parcelas', recorrentes: 'Fixos', invest: 'Investimentos', viagens: 'Viagens', plano: 'Pensão', importar: 'Bancos', config: 'Ajustes' };
+  const icone = { importar: '🔗' };
+  nav.querySelectorAll('button[data-tab]').forEach(x => {
+    const t = x.dataset.tab, ni = x.querySelector('.ni'); if (!curto[t]) return;
+    x.innerHTML = '<span class="ni">' + (icone[t] || (ni ? ni.textContent : '')) + '</span><span class="nl">' + curto[t] + '</span>';
+  });
   const pe = document.querySelector('.side-foot span:last-child'); if (pe) pe.textContent = 'Seus dados ficam só neste celular';
 }
 botaoMenu();
+{ const br = document.querySelector('.side .brand'); if (br) br.innerHTML = 'Meu Porquinho'; }
+{ const h = new Date(); ui.month = h.getFullYear() + '-' + String(h.getMonth() + 1).padStart(2, '0'); } // abre no mês de hoje
 render();
 if (sessionStorage.getItem('mpAplicar')) { // logo depois de trazer o pacote: monta com a última sincronização do computador
   sessionStorage.removeItem('mpAplicar');
