@@ -422,10 +422,34 @@ function applySalaryShift(){
 // ====================== Viagens ======================
 const TRIP_SKIP=new Set(['moradia','contas','faxina','assinaturas','taxas','extra','cuidados']); // contas fixas não viram gasto de viagem
 const TRIP_ONLINE=/mercado ?livre|amazon|shopee|aliexpress|shein|magalu|temu/i;       // compras pela internet também não
+// Parcelas no cartão: só contam na viagem as compras FEITAS durante ela. Uma 4ª parcela de algo comprado antes
+// (que cai na fatura do período da viagem) fica de fora. A "data da compra" é a da primeira vez que aquela
+// compra (mesma loja e mesmo valor por mês, no mesmo cartão) aparece.
+const PARC_N=/parcela\s*0*(\d+)\s*de|\((\d+)\/\d+\)/i;
+const chaveCompra=t=>t.acct+'|'+(t.desc||'').replace(/\(?\s*parcela.*$/i,'').normalize('NFD').toLowerCase().replace(/[^a-z]/g,'').slice(0,12);
+function comprasCartao(){
+  // agrupa a mesma compra: mesmo cartão, mesma loja e exatamente o mesmo valor (centavos) — assim corridas de
+  // Uber ou cafés de valor parecido não se confundem com parcelas
+  const M={},k=t=>chaveCompra(t)+'|'+Math.round(-t.amount*100);
+  const P={};
+  for(const t of state.txs){if(acctById(t.acct).kind!=='card'||!(t.amount<0))continue;(M[k(t)]=M[k(t)]||[]).push(t);if(PARC_N.test(t.desc||''))(P[chaveCompra(t)]=P[chaveCompra(t)]||[]).push(t);}
+  return t=>{
+    const m=PARC_N.exec(t.desc||''),np=m?+(m[1]||m[2]):0,nq=x=>{const q=PARC_N.exec(x.desc||'');return q?+(q[1]||q[2]):0;};
+    // com "Parcela n de m" a última parcela pode ter centavos diferentes: aceita até R$ 1 de diferença entre parcelas
+    const L=np?(P[chaveCompra(t)]||[t]).filter(x=>Math.abs(x.amount-t.amount)<=Math.max(1,-t.amount*0.02)):(M[k(t)]||[t]);
+    const nums=L.map(nq).filter(Boolean);
+    const meses=new Set(L.map(x=>x.date.slice(0,7)));
+    const parcelada=np>0||meses.size>1;          // tem "Parcela n de m" ou o mesmo valor volta em outros meses
+    if(!parcelada)return {date:t.date,antiga:false};
+    const primeira=L.reduce((a,x)=>x.date<a?x.date:a,t.date);
+    return {date:primeira,antiga:nums.length>0&&Math.min(...nums)>1}; // antiga: nem a 1ª parcela que temos é a 1ª da compra
+  };
+}
 function applyTrips(){
-  const trips=state.settings.trips||[];let n=0;
+  const trips=state.settings.trips||[];let n=0;const compra=comprasCartao();
   for(const t of state.txs){
-    const tr=trips.find(x=>x.from&&x.to&&t.date>=x.from&&t.date<=x.to);
+    let tr=trips.find(x=>x.from&&x.to&&t.date>=x.from&&t.date<=x.to);
+    if(tr&&acctById(t.acct).kind==='card'&&t.amount<0){const c=compra(t);if(c.antiga||c.date<tr.from)tr=null;}
     const base=t.catOrig||t.cat;
     const ok=tr&&!t.tripManual&&catById(base).type==='expense'&&!TRIP_SKIP.has(base)&&!TRIP_ONLINE.test(t.desc);
     if(ok){ if(t.cat!=='viagem'){t.catOrig=t.cat;t.cat='viagem';} if(t.trip!==tr.name){t.trip=tr.name;} n++; }
@@ -1099,7 +1123,7 @@ function viewTrips(){
   const trips=(state.settings.trips||[]).slice().sort((a,b)=>b.from.localeCompare(a.from));
   let h=`<div class="card"><h2>➕ Nova viagem</h2><p class="hint">Informe o destino e as datas. Todo gasto feito nesse período (cartão, débito ou PIX) passa para <b>Viagens</b> automaticamente, inclusive os que entrarem depois pela pasta Extratos. Pode cadastrar viagens <b>futuras</b> também: quando os extratos chegarem, os gastos já entram na viagem certa.</p>
    <div class="row"><input id="tripName" placeholder="Destino (ex.: Recife)" style="width:200px"><label>de <input type="date" id="tripFrom"></label><label>até <input type="date" id="tripTo"></label><button class="primary" id="tripAdd">Adicionar viagem</button></div>
-   <p class="muted" style="font-size:12px;margin:10px 0 0">Ficam de fora, mesmo dentro das datas: contas fixas (moradia, contas da casa, faxina, assinaturas, tarifas) e compras online (Mercado Livre, Amazon, Shopee…). Se você trocar a categoria de um gasto à mão, ele sai da viagem.</p></div>`;
+   <p class="muted" style="font-size:12px;margin:10px 0 0">Ficam de fora, mesmo dentro das datas: contas fixas (moradia, contas da casa, faxina, assinaturas, tarifas) , compras online (Mercado Livre, Amazon, Shopee…) e parcelas de compras feitas antes da viagem (ex.: a 4ª parcela de algo antigo que caiu na fatura). Se você trocar a categoria de um gasto à mão, ele sai da viagem.</p></div>`;
   if(!trips.length)return h+`<div class="card empty">${pig(5)}<h2>Nenhuma viagem cadastrada ainda</h2><p class="muted">Cadastre a próxima e o porquinho cuida do resto.</p></div>`;
   const all=state.txs.filter(t=>t.trip), totAll=-all.reduce((a,t)=>a+t.amount,0);
   h+=`<div class="grid g4" style="margin-bottom:18px">
