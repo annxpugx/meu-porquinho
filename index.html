@@ -205,7 +205,7 @@ th.sortable{cursor:pointer;user-select:none;white-space:nowrap}th.sortable:hover
 .tv-lin.fut{opacity:.75}.tv-lin.fut b,.tv-lin.re b{font-style:italic}
 .tv-x{padding:3px 9px!important;color:#b0648a}
 </style>
-<link rel="stylesheet" href="celular.css?v=f9974145">
+<link rel="stylesheet" href="celular.css?v=7b52b22c">
 </head>
 <body>
 <aside class="side">
@@ -227,7 +227,7 @@ th.sortable{cursor:pointer;user-select:none;white-space:nowrap}th.sortable:hover
 <main id="app"></main>
 <div id="modal"><div class="box" id="modalBox"></div></div>
 <div id="toast"></div>
-<script src="leitor.js?v=f9974145"></script>
+<script src="leitor.js?v=7b52b22c"></script>
 <script>
 'use strict';
 // ====================== Configuração padrão ======================
@@ -332,7 +332,7 @@ const MODO_COPIA=/[?&]copia=1/.test(location.search);
 function load(){try{const s=MODO_COPIA?(window.ESTADO_APP?JSON.parse(JSON.stringify(window.ESTADO_APP)):null):JSON.parse(localStorage.getItem(STORE));if(s&&s.v){if(!s.theme2){const nb=blank();s.categories.forEach(c=>{const d=nb.categories.find(x=>x.id===c.id);if(d)c.color=d.color;});s.theme2=true;}if(!s.settings.bolsaBB)s.settings.bolsaBB={on:true,values:'2000 100'};if(!s.categories.some(c=>c.id==='faxina'))s.categories.splice(s.categories.findIndex(c=>c.id==='contas')+1,0,{id:'faxina',name:'Faxina e limpeza',type:'expense',ess:false,color:'#4fb0c6'});if(!s.categories.some(c=>c.id==='extra'))s.categories.splice(s.categories.length-1,0,{id:'extra',name:'Gastos extraordinários (fora da média)',type:'expense',ess:false,color:'#8a8f9c'});return s;}}catch(e){}return blank();}
 let state=load();
 let cache=null;
-function save(){cache=null;if(MODO_COPIA)return;localStorage.setItem(STORE,JSON.stringify(state));if(typeof agendarCopiaCelular==='function')agendarCopiaCelular();}
+function save(){cache=null;if(MODO_COPIA)return;localStorage.setItem(STORE,JSON.stringify(state));if(typeof agendarCopiaCelular==='function')agendarCopiaCelular();try{sincAgendar();}catch(e){}}
 const ui={tab:(location.hash||'#mes').slice(1),month:null,f:{month:'',acct:'',cat:'',q:''},imp:{acct:'btg'}};
 
 // ====================== Utilidades ======================
@@ -1252,6 +1252,178 @@ bind.viagens=()=>{
   document.querySelectorAll('.tSee').forEach(b=>b.onclick=()=>{ui.f={month:'',acct:'',cat:'viagem',q:''};ui.tab='lanc';location.hash='lanc';render();});
 };
 
+// ====================== Sincronização PC ⇄ celular ======================
+// Só as SUAS alterações (categorias trocadas, viagens, reembolsos, regras, lançamentos manuais, ajustes) vão para
+// um arquivo cifrado (AES-GCM, senha só sua) no repositório privado do GitHub. Os lançamentos do banco continuam
+// vindo da Pluggy em cada aparelho. A chave e a senha ficam só no aparelho (fora do OneDrive).
+const SINC={repo:'annxpugx/meu-porquinho-dados',arq:'alteracoes.json',k:'mp-sinc',kb:'mp-sinc-base',ki:'mp-sinc-info',ks:'mp-sinc-sujo'};
+const sincLe=k=>{try{return JSON.parse(localStorage.getItem(k));}catch(e){return null;}};
+const sincCfg=()=>sincLe(SINC.k)||{},sincInfo=()=>sincLe(SINC.ki)||{};
+const sincLigado=()=>{const c=sincCfg();return !!(c.token&&c.senha)&&!MODO_COPIA;};
+const SINC_SET=['trips','ownNames','bolsaBB','plan','salaryNext'],SINC_ST=['rules','categories','recurManual','recur','saldoManual'];
+const sj=x=>x===undefined?'':JSON.stringify(x);
+// o que é "seu" no estado agora
+function sincFoto(){
+  const tx={};
+  for(const t of state.txs){
+    const e={};
+    if(String(t.id).startsWith('man:'))e.novo={acct:t.acct,date:t.date,month:t.month,desc:t.desc,amount:t.amount};
+    if(t.userSet||e.novo){e.u=1;e.c=t.trip?(t.catOrig||'viagem'):t.cat;}
+    if(t.tripManual){e.tm=1;if(t.trip)e.tr=t.trip;}
+    if(t.reemb)e.re=t.reemb;
+    if(t.descManual)e.d=t.desc;
+    if(Object.keys(e).length)tx[t.id]=e;
+  }
+  const s={};
+  SINC_SET.forEach(k=>{if(state.settings[k]!==undefined)s['settings.'+k]=state.settings[k];});
+  SINC_ST.forEach(k=>{if(state[k]!==undefined)s[k]=state[k];});
+  return {tx,s};
+}
+// junta três versões: L (aqui agora), B (último arquivo combinado que este aparelho viu) e R (arquivo do GitHub).
+// O que só um lado mudou, vale; se os dois mudaram a mesma coisa, vale a mudança mais recente.
+function sincJunta(L,B,R,lem,preferRemoto){
+  const out={tx:{},s:{}},mud={tx:{},s:{}},ids=new Set(state.txs.map(t=>t.id));
+  for(const nome of ['tx','s']){
+    const l=L[nome],b=(B&&B[nome])||{},r=(R&&R[nome])||{};
+    const existe=id=>nome==='s'||ids.has(id)||String(id).startsWith('man:');
+    for(const id of new Set([...Object.keys(l),...Object.keys(b),...Object.keys(r)])){
+      const lv=l[id],bv=b[id],rv=r[id],aus=lv===undefined&&!existe(id); // lançamento que não existe neste aparelho: não é exclusão
+      const lc=!aus&&sj(lv)!==sj(bv&&bv.v),rc=sj(rv&&rv.v)!==sj(bv&&bv.v);
+      let fica=bv;
+      if(lc&&rc)fica=sj(lv)===sj(rv&&rv.v)?rv:(preferRemoto||((rv?rv.em:(R&&R.em))||0)>lem?rv:(lv===undefined?undefined:{v:lv,em:lem}));
+      else if(lc)fica=lv===undefined?undefined:{v:lv,em:lem};
+      else if(rc)fica=rv;
+      if(fica&&fica.v!==undefined)out[nome][id]=fica;
+      const nv=fica?fica.v:undefined;
+      if(!aus&&sj(nv)!==sj(lv))mud[nome][id]=nv===undefined?null:nv;
+    }
+  }
+  return {out,mud};
+}
+function sincAplicaTx(id,e,t){
+  if(!t){if(!e||!e.novo)return;t={id,...e.novo,cat:e.c||'outros',locked:true};state.txs.push(t);}
+  if(!e){
+    if(String(id).startsWith('man:')){state.txs=state.txs.filter(x=>x!==t);return;}
+    if(t.trip&&t.tripManual){if(t.catOrig)t.cat=t.catOrig;delete t.catOrig;delete t.trip;}
+    delete t.tripManual;delete t.reemb;delete t.descManual;
+    if(t.userSet){delete t.userSet;t.locked=false;const c=categorize(t);if(t.trip)t.catOrig=c;else t.cat=c;}
+    return;
+  }
+  if(e.novo)Object.assign(t,e.novo);
+  let base=t.trip?(t.catOrig||t.cat):t.cat;
+  if(e.u){t.userSet=true;t.locked=true;base=e.c;}else if(t.userSet){delete t.userSet;t.locked=false;base=categorize(t);}
+  if(e.tm){t.tripManual=true;
+    if(e.tr){t.trip=e.tr;t.cat='viagem';if(base!=='viagem')t.catOrig=base;else delete t.catOrig;}
+    else{delete t.trip;delete t.catOrig;t.cat=base;}}
+  else{delete t.tripManual;if(t.trip){if(base!=='viagem')t.catOrig=base;}else{t.cat=base;delete t.catOrig;}}
+  if(e.re)t.reemb=e.re;else delete t.reemb;
+  if(e.d!==undefined){t.desc=e.d;t.descManual=true;}else delete t.descManual;
+}
+let sincAplicando=false,sincRodando=false,sincTimer=null;
+function sincAplica(mud){
+  const ids=Object.keys(mud.tx),ks=Object.keys(mud.s);if(!ids.length&&!ks.length)return 0;
+  sincAplicando=true;
+  try{
+    const byId=new Map(state.txs.map(t=>[t.id,t]));
+    for(const id of ids)sincAplicaTx(id,mud.tx[id]||undefined,byId.get(id));
+    let regras=false;
+    for(const k of ks){const v=mud.s[k],val=v===null?undefined:JSON.parse(JSON.stringify(v));
+      if(k.startsWith('settings.')){const kk=k.slice(9);if(val===undefined)delete state.settings[kk];else state.settings[kk]=val;}
+      else{if(val===undefined){if(k!=='rules'&&k!=='categories')delete state[k];}else state[k]=val;if(k==='rules'||k==='categories')regras=true;}}
+    if(regras)reapplyRules();else applyTrips();
+    save();
+  }finally{sincAplicando=false;}
+  const y=window.scrollY;render();window.scrollTo(0,y);
+  return ids.length+ks.length;
+}
+// criptografia: chave derivada da senha (PBKDF2), conteúdo cifrado com AES-GCM
+const b64=u8=>{let s='';for(let i=0;i<u8.length;i+=8192)s+=String.fromCharCode.apply(null,u8.subarray(i,i+8192));return btoa(s);};
+const unb64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+let sincChave=null;
+async function sincKey(senha,salt){const k=senha+'|'+b64(salt);if(sincChave&&sincChave.k===k)return sincChave.key;
+  const base=await crypto.subtle.importKey('raw',new TextEncoder().encode(senha),'PBKDF2',false,['deriveKey']);
+  const key=await crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:310000,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+  sincChave={k,key};return key;}
+async function sincCifra(obj,senha,salt){const iv=crypto.getRandomValues(new Uint8Array(12)),key=await sincKey(senha,salt);
+  const ct=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},key,new TextEncoder().encode(JSON.stringify(obj))));
+  return {tipo:'meu-porquinho-alteracoes',v:1,salt:b64(salt),iv:b64(iv),dados:b64(ct)};}
+async function sincDecifra(env,senha){const key=await sincKey(senha,unb64(env.salt));
+  try{return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(env.iv)},key,unb64(env.dados))));}
+  catch(e){throw new Error('a senha não abre o arquivo do GitHub (use a mesma senha nos dois aparelhos)');}}
+async function sincGH(met,corpo){
+  const r=await fetch('https://api.github.com/repos/'+SINC.repo+'/contents/'+SINC.arq+(met==='GET'?'?ref=main':''),{method:met,cache:'no-store',
+    headers:Object.assign({Authorization:'Bearer '+sincCfg().token,Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'},corpo?{'Content-Type':'application/json'}:{}),
+    body:corpo?JSON.stringify(corpo):undefined});
+  if(met==='GET'&&r.status===404)return null;
+  if(r.status===401)throw new Error('o GitHub não aceitou a chave (ela pode ter vencido)');
+  if(r.status===403||r.status===404)throw new Error('a chave não tem acesso ao repositório meu-porquinho-dados (precisa de "Contents: Read and write")');
+  if(r.status===409||r.status===422)return {conflito:true};
+  if(!r.ok)throw new Error('o GitHub respondeu '+r.status);
+  return r.json();
+}
+function sincMostra(){const el=document.getElementById('sincStatus');if(el)el.innerHTML=sincTexto();}
+function sincTexto(){const I=sincInfo();
+  if(sincRodando)return '⏳ sincronizando…';
+  if(I.erro)return '⚠️ '+esc(I.erro);
+  return I.em?'✅ em dia · '+new Date(I.em).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'}):'ainda não sincronizado';}
+async function sincAlteracoes(silencioso){
+  if(!sincLigado()||sincRodando)return;
+  clearTimeout(sincTimer);sincTimer=null;sincRodando=true;sincMostra();
+  const I=sincInfo();
+  try{
+    const c=sincCfg();let feito=false;
+    for(let tent=0;tent<3&&!feito;tent++){
+      const g=await sincGH('GET');let R=null,salt;
+      if(g){const env=JSON.parse(atob(g.content.replace(/\s/g,'')));R=await sincDecifra(env,c.senha);salt=unb64(env.salt);}
+      else salt=crypto.getRandomValues(new Uint8Array(16));
+      const B=sincLe(SINC.kb),lem=+(localStorage.getItem(SINC.ks)||Date.now());
+      const {out,mud}=sincJunta(sincFoto(),B,R,lem,!B);
+      const novo={v:1,em:Date.now(),tx:out.tx,s:out.s};
+      const mesmo=(a,b)=>{const ka=Object.keys(a||{}),kb=Object.keys(b||{});return ka.length===kb.length&&ka.every(k=>sj(a[k])===sj((b||{})[k]));};
+      const igual=R&&mesmo(R.tx,novo.tx)&&mesmo(R.s,novo.s);
+      if(!igual){
+        const p=await sincGH('PUT',{message:'alterações do '+(window.innerWidth<=860?'celular':'computador'),content:btoa(JSON.stringify(await sincCifra(novo,c.senha,salt))),sha:g?g.sha:undefined,branch:'main'});
+        if(p&&p.conflito)continue; // o outro aparelho gravou no meio: lê de novo e junta
+      }
+      localStorage.setItem(SINC.kb,JSON.stringify(igual?R:novo));localStorage.removeItem(SINC.ks);
+      const n=sincAplica(mud);
+      I.em=new Date().toISOString();I.erro='';feito=true;
+      if(n&&!silencioso)toast(n+' alteração(ões) do outro aparelho 🔄');
+    }
+    if(!feito)throw new Error('o outro aparelho estava gravando ao mesmo tempo; tente de novo');
+  }catch(e){I.erro=e.message||String(e);}
+  finally{localStorage.setItem(SINC.ki,JSON.stringify(I));sincRodando=false;sincMostra();}
+}
+// depois de qualquer mudança sua, sincroniza alguns segundos depois
+function sincAgendar(){if(sincAplicando||!sincLigado())return;if(!localStorage.getItem(SINC.ks))localStorage.setItem(SINC.ks,String(Date.now()));clearTimeout(sincTimer);sincTimer=setTimeout(()=>sincAlteracoes(true),8000);}
+document.addEventListener('visibilitychange',()=>{if(!sincLigado())return;
+  if(document.visibilityState==='hidden'){if(sincTimer)sincAlteracoes(true);}
+  else{const I=sincInfo();if(!I.em||Date.now()-new Date(I.em)>15000)sincAlteracoes();}});
+setInterval(()=>{if(sincLigado()&&document.visibilityState==='visible')sincAlteracoes();},120000);
+function sincCard(){
+  const c=sincCfg(),on=sincLigado();
+  return `<div class="card" id="sincCard"><h2>🔄 PC ⇄ celular</h2>
+   ${on?`<p class="hint" id="sincStatus" style="margin:4px 0 10px">${sincTexto()}</p><div class="row"><button class="primary" id="sincJa">Sincronizar agora</button><button class="small" id="sincTrocar">trocar chave ou senha</button><button class="small danger" id="sincDes">desligar</button></div>`
+   :`<p class="hint">Suas alterações (categorias, viagens, reembolsos, regras e lançamentos manuais) passam sozinhas entre o computador e o celular, num arquivo cifrado no seu repositório privado do GitHub. Use a <b>mesma chave e a mesma senha</b> nos dois aparelhos.</p>`}
+   <div id="sincForm" style="${on?'display:none;':''}margin-top:10px"><div class="grid" style="gap:8px">
+    <label>Chave do GitHub <input id="sincTok" type="password" autocomplete="off" spellcheck="false" placeholder="${c.token?'guardada (deixe vazio para manter)':'github_pat_…'}" style="width:100%"></label>
+    <label>Senha da criptografia <input id="sincSen" type="password" autocomplete="new-password" placeholder="${c.senha?'guardada (deixe vazio para manter)':'mínimo 8 caracteres'}" style="width:100%"></label></div>
+    <div class="row" style="margin-top:10px"><button class="primary" id="sincSalvar">Salvar e sincronizar</button></div></div></div>`;
+}
+function bindSinc(){
+  const $=id=>document.getElementById(id);if(!$('sincCard'))return;
+  if($('sincJa'))$('sincJa').onclick=()=>sincAlteracoes();
+  if($('sincTrocar'))$('sincTrocar').onclick=()=>{$('sincForm').style.display='';};
+  if($('sincDes'))$('sincDes').onclick=()=>{if(!confirm('Desligar a sincronização neste aparelho? A chave e a senha saem daqui; nada é apagado no GitHub.'))return;
+    [SINC.k,SINC.kb,SINC.ki,SINC.ks].forEach(k=>localStorage.removeItem(k));render();};
+  $('sincSalvar').onclick=()=>{const c=sincCfg(),tok=$('sincTok').value.trim(),sen=$('sincSen').value;
+    if(tok&&!/^(github_pat_|ghp_)/.test(tok)){toast('Essa não parece uma chave do GitHub (começa com github_pat_)');return;}
+    if(sen&&sen.length<8){toast('A senha precisa de pelo menos 8 caracteres');return;}
+    if(!(tok||c.token)||!(sen||c.senha)){toast('Preencha a chave e a senha');return;}
+    if(tok)c.token=tok;if(sen){if(c.senha&&c.senha!==sen)localStorage.removeItem(SINC.kb);c.senha=sen;}
+    localStorage.setItem(SINC.k,JSON.stringify(c));localStorage.removeItem(SINC.ki);render();sincAlteracoes();};
+}
+
 // ====================== Planejamento: fim da pensão ======================
 function planData(){
   const P=state.settings.plan,cur=curMonth();
@@ -1456,7 +1628,7 @@ async function importPdfs(files){
 }
 function viewImport(){
   const im=ui.imp,a=acctById(im.acct);
-  let h=pluggyCard()+autoCard()+`<div class="card"><h2>Importar por aqui</h2><p class="hint">Arraste <b>PDFs</b> (pode ser vários de uma vez): o app descobre de qual conta é cada um, guarda na pasta Extratos certa e atualiza tudo. Para <b>OFX/CSV</b>, escolha a conta no passo 1.</p></div><div class="card"><h2>1. De qual conta é o arquivo?</h2><p class="hint">Importe um arquivo por vez. Pode importar de novo o mesmo período sem medo: lançamentos repetidos são ignorados.</p>
+  let h=pluggyCard()+sincCard()+autoCard()+`<div class="card"><h2>Importar por aqui</h2><p class="hint">Arraste <b>PDFs</b> (pode ser vários de uma vez): o app descobre de qual conta é cada um, guarda na pasta Extratos certa e atualiza tudo. Para <b>OFX/CSV</b>, escolha a conta no passo 1.</p></div><div class="card"><h2>1. De qual conta é o arquivo?</h2><p class="hint">Importe um arquivo por vez. Pode importar de novo o mesmo período sem medo: lançamentos repetidos são ignorados.</p>
    <div class="row">${state.accounts.map(x=>`<label class="pill ${im.acct===x.id?'on':''}"><input type="radio" name="iacct" value="${x.id}" ${im.acct===x.id?'checked':''}>${esc(x.name)}</label>`).join('')}</div></div>
    <div class="card"><h2>2. Envie o extrato (PDF, OFX ou CSV)</h2>
    <div class="drop" id="drop">Arraste o arquivo aqui ou <label class="link"><input type="file" id="file" accept=".pdf,.ofx,.qfx,.csv,.txt" hidden multiple>escolha no computador</label><div style="font-size:12.5px;margin-top:6px"><b>PDF</b> (extratos e faturas do Inter, BTG, BB e relatório da EQI): o app descobre sozinho de qual conta é. OFX e CSV também funcionam.</div></div>
@@ -1489,7 +1661,7 @@ function viewImport(){
    <h3>EQI</h3><p>Não precisa importar. O app conta como <b>investimento</b> o dinheiro que sai das outras contas para a EQI (descrição contendo “EQI”). Se a transferência aparecer só com seu nome, reclassifique uma vez como “Aporte em investimentos” e crie a regra.</p></div>`;
   return h;
 }
-bind.importar=()=>{
+bind.importar=()=>{bindSinc();
   const im=ui.imp,$=id=>document.getElementById(id);
   document.querySelectorAll('input[name=iacct]').forEach(r=>r.onchange=()=>{im.acct=r.value;if(im.items)setImport(im.items);render();});
   const handle=async f=>{
@@ -1806,7 +1978,8 @@ agendarCopiaCelular(5000);
 (()=>{const m=sessionStorage.getItem('posImport');if(m){sessionStorage.removeItem('posImport');ui.tab='importar';location.hash='importar';ui.imp.msg=m+(state.auto&&state.auto.novos?`<br>🐷 <b>${state.auto.novos} lançamento(s) novo(s)</b> entraram no app.`:'<br>Nenhum lançamento novo (já estavam no app).');ui.imp.msgType='good';}})();
 window.addEventListener('hashchange',()=>{const t=location.hash.slice(1);if(t&&t!==ui.tab){ui.tab=t;render();}});
 render();
+if(sincLigado())setTimeout(()=>sincAlteracoes(true),1200);
 </script>
-<script src="celular.js?v=f9974145"></script>
+<script src="celular.js?v=7b52b22c"></script>
 </body>
 </html>

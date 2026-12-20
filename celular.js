@@ -113,6 +113,7 @@ async function sincronizar() {
     await aplicar(dados, hist);
     P.info.sincronizadoEm = new Date().toISOString(); jset(K.info, P.info);
     P.msg = ''; toast('Sincronizado 🐷');
+    if (typeof sincAlteracoes === 'function') sincAlteracoes(true);
   } catch (e) {
     P.erro = e.message || String(e); P.msg = '';
   } finally { P.rodando = false; render(); mostra(); }
@@ -146,6 +147,7 @@ async function importarPacote(arquivo) {
       config: p.config || null, invest: p.invest || null, contas: p.contas || {}, pessoal: p.pessoal || {} });
     if (p.ultimaSinc) await kvSet('ultimaSinc', p.ultimaSinc);
     if (p.estado && p.estado.v) { localStorage.setItem(STORE, JSON.stringify(p.estado)); }
+    localStorage.removeItem('mp-sinc-base'); // na próxima sincronização, o que está no GitHub vale mais que o pacote
     P.info.pacoteEm = p.geradoEm; P.info.contas = {};
     if ((p.itensPluggy || []).length) { const c = chaves(); if (!(c.itens || []).length) { c.itens = p.itensPluggy; jset(K.chave, c); } }
     if (p.ultimaSinc) P.info.sincronizadoEm = p.ultimaSinc.sincronizadoEm;
@@ -188,7 +190,7 @@ window.pluggyCard = function () {
     <label class="btn" style="display:inline-block;cursor:pointer"><input type="file" id="mpPacote" accept=".json,application/json" style="display:none">📥 Escolher o pacote</label></div>`;
 };
 window.autoCard = function () { return ''; };
-window.viewImport = function () { return window.pluggyCard(); };
+window.viewImport = function () { return window.pluggyCard() + (typeof sincCard === 'function' ? sincCard() : ''); };
 const bindOrig = bind.importar;
 bind.importar = function () {
   if (bindOrig) try { bindOrig(); } catch (e) {}
