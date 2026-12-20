@@ -445,6 +445,14 @@ function comprasCartao(){
     return {date:primeira,antiga:nums.length>0&&Math.min(...nums)>1}; // antiga: nem a 1ª parcela que temos é a 1ª da compra
   };
 }
+// gasto posto em Viagens à mão (ex.: hotel ou passagem comprados antes): pergunta de qual viagem ele é
+function escolherViagem(t){
+  const T=(state.settings.trips||[]).filter(x=>x.name);if(!T.length)return;
+  let i=0;
+  if(T.length>1){const r=prompt('De qual viagem é este gasto?\n'+T.map((x,k)=>(k+1)+') '+x.name+' ('+x.from.split('-').reverse().join('/')+')').join('\n')+'\n\nDigite o número (vazio = nenhuma):','');i=parseInt(r,10)-1;if(!(i>=0&&i<T.length))return;}
+  else if(!confirm('Colocar este gasto na viagem "'+T[0].name+'"?'))return;
+  t.trip=T[i].name;t.tripManual=true;delete t.catOrig;toast('Gasto colocado em '+T[i].name+' ✈️');
+}
 function applyTrips(){
   const trips=state.settings.trips||[];let n=0;const compra=comprasCartao();
   for(const t of state.txs){
@@ -697,7 +705,7 @@ bind.lanc=()=>{
   $('addTx').onclick=manualTx;
   document.querySelectorAll('tr[data-id]').forEach(tr=>{
     const t=state.txs.find(x=>x.id===tr.dataset.id);
-    tr.querySelector('.cSel').onchange=e=>{t.cat=e.target.value;t.locked=true;t.userSet=true;if(t.trip){t.tripManual=true;delete t.trip;delete t.catOrig;}save();suggestRule(t);};
+    tr.querySelector('.cSel').onchange=e=>{t.cat=e.target.value;t.locked=true;t.userSet=true;if(t.trip){t.tripManual=true;delete t.trip;delete t.catOrig;}if(t.cat==='viagem')escolherViagem(t);save();suggestRule(t);};
     tr.querySelector('.del').onclick=()=>{state.txs=state.txs.filter(x=>x!==t);save();render();};
   });
 };
@@ -1123,14 +1131,14 @@ function viewTrips(){
   const trips=(state.settings.trips||[]).slice().sort((a,b)=>b.from.localeCompare(a.from));
   let h=`<div class="card"><h2>➕ Nova viagem</h2><p class="hint">Informe o destino e as datas. Todo gasto feito nesse período (cartão, débito ou PIX) passa para <b>Viagens</b> automaticamente, inclusive os que entrarem depois pela pasta Extratos. Pode cadastrar viagens <b>futuras</b> também: quando os extratos chegarem, os gastos já entram na viagem certa.</p>
    <div class="row"><input id="tripName" placeholder="Destino (ex.: Recife)" style="width:200px"><label>de <input type="date" id="tripFrom"></label><label>até <input type="date" id="tripTo"></label><button class="primary" id="tripAdd">Adicionar viagem</button></div>
-   <p class="muted" style="font-size:12px;margin:10px 0 0">Ficam de fora, mesmo dentro das datas: contas fixas (moradia, contas da casa, faxina, assinaturas, tarifas) , compras online (Mercado Livre, Amazon, Shopee…) e parcelas de compras feitas antes da viagem (ex.: a 4ª parcela de algo antigo que caiu na fatura). Se você trocar a categoria de um gasto à mão, ele sai da viagem.</p></div>`;
+   <p class="muted" style="font-size:12px;margin:10px 0 0">Ficam de fora, mesmo dentro das datas: contas fixas (moradia, contas da casa, faxina, assinaturas, tarifas) , compras online (Mercado Livre, Amazon, Shopee…) e parcelas de compras feitas antes da viagem (ex.: a 4ª parcela de algo antigo que caiu na fatura). Se você trocar a categoria de um gasto à mão, ele sai da viagem. Para incluir algo comprado antes (hotel, passagem), mude a categoria do lançamento para <b>Viagens</b> e escolha a viagem.</p></div>`;
   if(!trips.length)return h+`<div class="card empty">${pig(5)}<h2>Nenhuma viagem cadastrada ainda</h2><p class="muted">Cadastre a próxima e o porquinho cuida do resto.</p></div>`;
   const all=state.txs.filter(t=>t.trip), totAll=-all.reduce((a,t)=>a+t.amount,0);
   h+=`<div class="grid g4" style="margin-bottom:18px">
     <div class="card kpi">${KICO.bag}<div class="lbl">Gasto em viagens</div><div class="val">${fmt0(totAll)}</div><div class="sub">${trips.length} viagem(ns) cadastrada(s)</div></div>
     <div class="card kpi">${KICO.coin}<div class="lbl">Média por dia viajando</div><div class="val">${(()=>{const done=trips.filter(x=>tripStatus(x)[0]!=='futura');const d=done.reduce((a,x)=>a+daysBetween(x.from,x.to),0);return d?fmt0(totAll/d):'—';})()}</div><div class="sub">considerando as viagens já feitas</div></div></div>`;
   trips.forEach(x=>{
-    const L=state.txs.filter(t=>t.trip===x.name&&t.date>=x.from&&t.date<=x.to).sort((a,b)=>a.date.localeCompare(b.date));
+    const L=state.txs.filter(t=>t.trip===x.name&&(t.tripManual||(t.date>=x.from&&t.date<=x.to))).sort((a,b)=>a.date.localeCompare(b.date));
     const tot=-L.reduce((a,t)=>a+t.amount,0),[st,cl]=tripStatus(x),dias=daysBetween(x.from,x.to);
     const by={};L.forEach(t=>{const c=t.catOrig||'viagem';by[c]=(by[c]||0)-t.amount;});
     const parts=Object.entries(by).sort((a,b)=>b[1]-a[1]),mx=Math.max(1,...parts.map(p=>p[1]));
