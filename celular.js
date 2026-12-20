@@ -244,14 +244,14 @@ const ROTULO = { 'Renda do mês': 'Renda', 'Investido (líquido)': 'Investido', 
   'Gasto médio por mês': 'Gasto médio', 'Investido no período': 'Investido', 'Taxa de poupança média': 'Poupança média', 'Compras parceladas ativas': 'Parceladas',
   'Total recorrente por mês': 'Fixos por mês', 'Contas fixas da casa': 'Contas da casa', 'Economia planejada': 'Economia', 'Resgate rápido (até 1 dia)': 'Resgate em 1 dia',
   'Reserva total em meses': 'Reserva (meses)', 'Patrimônio na EQI': 'Patrimônio', 'Rendimento no ano': 'Rendeu no ano', 'Média por dia viajando': 'Por dia de viagem',
-  'Gasto em viagens': 'Viagens', 'Ainda falta pagar': 'Falta pagar' };
+  'Gasto em viagens': 'Viagens', 'Ainda falta pagar': 'Falta pagar', 'Total, com investimentos': 'Total' };
 const ABERTOS = new Set(); let todasCats = false;
 function enxugar() {
   if (!CEL()) return;
   const main = document.querySelector('main'); if (!main) return;
   main.querySelectorAll('.ai-card').forEach(c => c.remove());
   main.querySelectorAll('.card').forEach(c => {
-    const h = c.querySelector(':scope > h2'); if (!h) return;
+    const h = c.querySelector(':scope > h2') || c.querySelector(':scope > .row h2'); if (!h) return;
     const t = h.textContent.trim();
     if (SAI.some(x => t.includes(x))) { c.remove(); return; }
     const novo = TITULO.find(([a]) => t.includes(a));

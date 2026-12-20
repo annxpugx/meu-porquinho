@@ -92,7 +92,9 @@ function descPluggy(p) {
   let d = String(p.description || p.descriptionRaw || '').trim();
   if (TRAD_BTG[d.toLowerCase()]) {
     d = TRAD_BTG[d.toLowerCase()];
-    if ((d === 'Pix' || d === 'Boleto') && p.categoria) d += ' (' + (CAT_PT[p.categoria] || p.categoria) + ')';
+    const saiu = (p.amount || 0) < 0;  // o BTG não manda o nome pelo Meu Pluggy: diz pelo menos a direção
+    if (d === 'Pix') d = p.categoria === 'Same person transfer' ? 'Pix entre contas suas' : (saiu ? 'Pix enviado' : 'Pix recebido');
+    else if (d === 'Boleto') d = saiu ? 'Boleto pago' : 'Boleto recebido';
   }
   const outro = (p.amount || 0) < 0 ? p.recebedor : p.pagador;
   if (outro && !semAcento(d).includes(semAcento(outro).slice(0, 12))) d += ' · ' + outro.trim();

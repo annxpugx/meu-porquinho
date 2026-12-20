@@ -198,7 +198,7 @@ th.sortable{cursor:pointer;user-select:none;white-space:nowrap}th.sortable:hover
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 @media (max-width:860px){body{flex-direction:column}.side{width:auto;height:auto;position:static;flex-direction:row;flex-wrap:wrap;align-items:center}nav{flex-direction:row;flex-wrap:wrap}.side-foot{display:none}main{padding:16px}.bars .b{grid-template-columns:130px 1fr 90px}.bars .b .delta{display:none}.g2{grid-template-columns:1fr}}
 </style>
-<link rel="stylesheet" href="celular.css?v=6879b1ca">
+<link rel="stylesheet" href="celular.css?v=6d52bb5f">
 </head>
 <body>
 <aside class="side">
@@ -220,7 +220,7 @@ th.sortable{cursor:pointer;user-select:none;white-space:nowrap}th.sortable:hover
 <main id="app"></main>
 <div id="modal"><div class="box" id="modalBox"></div></div>
 <div id="toast"></div>
-<script src="leitor.js?v=6879b1ca"></script>
+<script src="leitor.js?v=6d52bb5f"></script>
 <script>
 'use strict';
 // ====================== Configuração padrão ======================
@@ -1521,6 +1521,9 @@ function mergeExtratos(){
   // o que saiu dos arquivos (ex.: fatura corrigida) sai do app também
   if(Array.isArray(D.removidos)&&D.removidos.length){const R=new Set(D.removidos);const n0=state.txs.length;state.txs=state.txs.filter(t=>!R.has(t.id));if(state.txs.length<n0)setTimeout(()=>toast((n0-state.txs.length)+' lançamento(s) que não existem mais nos extratos foram retirados'),1600);}
   // correções de categoria feitas pelo leitor valem também para lançamentos antigos (menos os que você mudou à mão)
+  // descrições melhoradas pelo leitor (ex.: "Pix (serviços)" → "Pix enviado") também valem para o que já estava no app
+  const descById={};D.txs.forEach(x=>{if(x.desc)descById[x.id]=x.desc;});
+  for(const t of state.txs){const d=descById[t.id];if(d&&t.desc!==d&&!t.descManual)t.desc=d;}
   const byId={};D.txs.forEach(x=>{if(x.cat)byId[x.id]=x.cat;});
   for(const t of state.txs){const c=byId[t.id];if(!c||t.userSet||t.tripManual)continue;if(t.trip){if(t.catOrig!==c)t.catOrig=c;}else if(t.cat!==c){t.cat=c;t.locked=true;}}
   const ids=new Set(state.txs.map(t=>t.id));let n=0;
@@ -1687,6 +1690,6 @@ agendarCopiaCelular(5000);
 window.addEventListener('hashchange',()=>{const t=location.hash.slice(1);if(t&&t!==ui.tab){ui.tab=t;render();}});
 render();
 </script>
-<script src="celular.js?v=6879b1ca"></script>
+<script src="celular.js?v=6d52bb5f"></script>
 </body>
 </html>
