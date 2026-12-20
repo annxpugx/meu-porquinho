@@ -198,7 +198,7 @@ th.sortable{cursor:pointer;user-select:none;white-space:nowrap}th.sortable:hover
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 @media (max-width:860px){body{flex-direction:column}.side{width:auto;height:auto;position:static;flex-direction:row;flex-wrap:wrap;align-items:center}nav{flex-direction:row;flex-wrap:wrap}.side-foot{display:none}main{padding:16px}.bars .b{grid-template-columns:130px 1fr 90px}.bars .b .delta{display:none}.g2{grid-template-columns:1fr}}
 </style>
-<link rel="stylesheet" href="celular.css?v=647af135">
+<link rel="stylesheet" href="celular.css?v=ed9cd793">
 </head>
 <body>
 <aside class="side">
@@ -220,7 +220,7 @@ th.sortable{cursor:pointer;user-select:none;white-space:nowrap}th.sortable:hover
 <main id="app"></main>
 <div id="modal"><div class="box" id="modalBox"></div></div>
 <div id="toast"></div>
-<script src="leitor.js?v=647af135"></script>
+<script src="leitor.js?v=ed9cd793"></script>
 <script>
 'use strict';
 // ====================== Configuração padrão ======================
@@ -348,8 +348,8 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 function norm(s){return String(s||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9&]+/g,' ').replace(/\s+/g,' ').trim();}
 function normRule(s){const t=String(s||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9& ]+/g,' ').replace(/\s+/g,' ');return t.trim()?t:'';}
 function hash(s){let h=5381;for(let i=0;i<s.length;i++)h=((h<<5)+h+s.charCodeAt(i))|0;return (h>>>0).toString(36);}
-const catById=id=>state.categories.find(c=>c.id===id)||{id,name:id,type:'expense',color:'#999'};
-const acctById=id=>state.accounts.find(a=>a.id===id)||{id,name:id,kind:'checking'};
+let catById=id=>state.categories.find(c=>c.id===id)||{id,name:id,type:'expense',color:'#999'};
+let acctById=id=>state.accounts.find(a=>a.id===id)||{id,name:id,kind:'checking'};
 const cats=type=>state.categories.filter(c=>c.type===type);
 function parseNum(s){
   if(typeof s==='number')return s;
@@ -1687,6 +1687,6 @@ agendarCopiaCelular(5000);
 window.addEventListener('hashchange',()=>{const t=location.hash.slice(1);if(t&&t!==ui.tab){ui.tab=t;render();}});
 render();
 </script>
-<script src="celular.js?v=647af135"></script>
+<script src="celular.js?v=ed9cd793"></script>
 </body>
 </html>

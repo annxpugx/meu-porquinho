@@ -223,17 +223,121 @@ function botaoMenu() {
   });
   const pe = document.querySelector('.side-foot span:last-child'); if (pe) pe.textContent = 'Seus dados ficam só neste celular';
 }
-// menos é mais: no celular, some o que não ajuda a decidir nada
-const ESCONDER = ['Por conta e cartão'];
+// ---------------------------------------------------------------- versão resumo do celular
+const CEL = () => innerWidth <= 860;
+// nomes curtos: "Moradia (aluguel, condomínio)" → "Moradia", "Banco do Brasil – conta" → "BB"
+const curtoNome = n => String(n || '').split(/\s*\(|,\s|\s+e\s+/)[0].trim() || n;
+const CONTA_CURTA = { btg: 'BTG', btgcc: 'Cartão BTG', bb: 'BB', inter: 'Inter', intercc: 'Cartão Inter' };
+{ const c0 = catById, a0 = acctById;
+  catById = id => { const c = c0(id); return CEL() ? Object.assign({}, c, { name: curtoNome(c.name) }) : c; };
+  acctById = id => { const a = a0(id); return CEL() && CONTA_CURTA[id] ? Object.assign({}, a, { name: CONTA_CURTA[id] }) : a; }; }
+// o que cada cartão vira no celular: some, fica recolhido (toque para abrir) ou ganha título curto
+const SAI = ['Evolução mês a mês', 'Onde cortar', 'Análise pelo Claude', 'Mapa de calor', 'Adicionar recorrência', 'Por conta e cartão'];
+const RECOLHE = ['De onde veio', 'Maiores gastos', 'Tendências', 'Rentabilidade', 'Como o dinheiro está', 'Em quanto tempo', 'Aportes e resgates',
+  'Linha do tempo', '📺 Assinaturas', 'Contas fixas da casa', 'Outras recorrências', 'Nova viagem', '✈️'];
+const TITULO = [['Para onde foi o dinheiro', 'Gastos por categoria'], ['De onde veio o dinheiro', 'Renda'], ['Dinheiro nas contas', 'Contas'],
+  ['Maiores gastos do mês', 'Maiores gastos'], ['Evolução do patrimônio', 'Patrimônio'], ['Quanto já está comprometido nos próximos meses', 'Parcelas futuras'],
+  ['Linha do tempo das parcelas', 'Todas as parcelas'], ['Como o dinheiro está distribuído', 'Carteira'], ['Em quanto tempo dá para resgatar', 'Liquidez'],
+  ['Aportes e resgates (pelas suas contas)', 'Aportes e resgates'], ['Rentabilidade × CDI', 'Rentabilidade'], ['Contas fixas da casa', 'Contas da casa'],
+  ['Mês a mês', 'Mês a mês']];
+const ROTULO = { 'Renda do mês': 'Renda', 'Investido (líquido)': 'Investido', 'Taxa de poupança': 'Poupança', 'Renda média por mês': 'Renda média',
+  'Gasto médio por mês': 'Gasto médio', 'Investido no período': 'Investido', 'Taxa de poupança média': 'Poupança média', 'Compras parceladas ativas': 'Parceladas',
+  'Total recorrente por mês': 'Fixos por mês', 'Contas fixas da casa': 'Contas da casa', 'Economia planejada': 'Economia', 'Resgate rápido (até 1 dia)': 'Resgate em 1 dia',
+  'Reserva total em meses': 'Reserva (meses)', 'Patrimônio na EQI': 'Patrimônio', 'Rendimento no ano': 'Rendeu no ano', 'Média por dia viajando': 'Por dia de viagem',
+  'Gasto em viagens': 'Viagens', 'Ainda falta pagar': 'Falta pagar' };
+const ABERTOS = new Set(); let todasCats = false;
 function enxugar() {
-  if (innerWidth > 860) return;
-  document.querySelectorAll('main .card').forEach(c => { const h = c.querySelector('h2'); if (h && ESCONDER.some(t => h.textContent.includes(t))) c.style.display = 'none'; });
-  document.querySelectorAll('.bars .b').forEach(b => { const n = b.querySelector('.num:not(.delta)'); if (n && /^-?R\$\s0,00$/.test(n.textContent.replace(/\u00a0/g, ' ').trim())) b.style.display = 'none'; });
-  const w = document.createTreeWalker(document.querySelector('main'), NodeFilter.SHOW_TEXT);
-  for (let t; (t = w.nextNode());) if (t.nodeValue.includes('quanto mais você classifica')) t.nodeValue = '';
+  if (!CEL()) return;
+  const main = document.querySelector('main'); if (!main) return;
+  main.querySelectorAll('.ai-card').forEach(c => c.remove());
+  main.querySelectorAll('.card').forEach(c => {
+    const h = c.querySelector(':scope > h2'); if (!h) return;
+    const t = h.textContent.trim();
+    if (SAI.some(x => t.includes(x))) { c.remove(); return; }
+    const novo = TITULO.find(([a]) => t.includes(a));
+    if (novo) { const emoji = (t.match(/^\p{Extended_Pictographic}\uFE0F?\s*/u) || [''])[0]; h.textContent = emoji + novo[1]; }
+    if (RECOLHE.some(x => t.includes(x))) {
+      c.classList.add('mp-rec'); if (ABERTOS.has(t)) c.classList.add('aberto');
+      h.onclick = () => { c.classList.toggle('aberto'); c.classList.contains('aberto') ? ABERTOS.add(t) : ABERTOS.delete(t); rolarGraficos(c); };
+    }
+  });
+  main.querySelectorAll('.grid').forEach(g => { if (!g.children.length) g.remove(); });
+  main.querySelectorAll('.kpi .lbl').forEach(l => { const t = l.textContent.trim(); if (ROTULO[t]) l.textContent = ROTULO[t]; });
+  main.querySelectorAll('.kpi .sub').forEach(s => { if (s.textContent.trim().length > 22) s.style.display = 'none'; });
+  // categorias: só as que têm valor, e as 6 maiores (o resto fica num "ver todas")
+  main.querySelectorAll('.bars').forEach(bs => {
+    const rows = [...bs.querySelectorAll(':scope > .b')].filter(b => {
+      const n = b.querySelector('.num:not(.delta)'); const zero = n && /^-?R\$\s0,00$/.test(n.textContent.replace(/\u00a0/g, ' ').trim());
+      if (zero) b.remove(); return !zero; });
+    if (rows.length > 7) {
+      rows.slice(6).forEach(b => b.classList.toggle('mp-oculta', !todasCats));
+      const v = document.createElement('button'); v.className = 'mp-vertodas'; v.textContent = todasCats ? 'mostrar menos' : 'ver todas (' + rows.length + ')';
+      v.onclick = () => { todasCats = !todasCats; render(); }; bs.appendChild(v);
+    }
+  });
+  // nomes completos de categoria e conta que vêm direto da lista → versão curta
+  const curtos = new Map();
+  (state.categories || []).forEach(c => { const k = curtoNome(c.name); if (k !== c.name) curtos.set(c.name, k); });
+  (state.accounts || []).forEach(a => { if (CONTA_CURTA[a.id]) { curtos.set(a.name, CONTA_CURTA[a.id]); curtos.set(a.name.replace(/ \(.*\)$/, ''), CONTA_CURTA[a.id]); } });
+  main.querySelectorAll('option').forEach(o => { const k = curtos.get(o.textContent.trim()); if (k) o.textContent = k; });
+  // textos que sobram
+  const w = document.createTreeWalker(main, NodeFilter.SHOW_TEXT);
+  for (let x; (x = w.nextNode());) {
+    const k = curtos.get(x.nodeValue.trim()); if (k) { x.nodeValue = k; continue; }
+    if (x.nodeValue.includes('quanto mais você classifica')) x.nodeValue = '';
+    else if (x.nodeValue.includes(' (informado)')) x.nodeValue = x.nodeValue.replace(' (informado)', '');
+  }
+  // gráficos: largos o bastante para ler, deslizando para o lado (já mostrando os meses mais recentes)
+  main.querySelectorAll('svg[viewBox]').forEach(sv => {
+    const vb = sv.getAttribute('viewBox').split(/\s+/).map(Number); if (!(vb[2] >= 500) || sv.parentElement.classList.contains('mp-rola')) return;
+    const box = document.createElement('div'); box.className = 'mp-rola'; sv.parentNode.insertBefore(box, sv); box.appendChild(sv);
+    sv.style.width = Math.round(vb[2] * 0.86) + 'px'; sv.style.height = 'auto'; sv.style.maxWidth = 'none';
+  });
+  rolarGraficos(main);
 }
+function rolarGraficos(raiz) { requestAnimationFrame(() => raiz.querySelectorAll('.mp-rola').forEach(b => { b.scrollLeft = b.scrollWidth; })); }
+// telas largas viram listas verticais no celular
+const fmtK = v => (v < 0 ? '-' : '') + (Math.abs(v) >= 1000 ? (Math.abs(v) / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' mil' : Math.round(Math.abs(v)));
+let todasParc = false;
+function listaMeses(itens, cor) { // [{m, v}] → linhas mês | barra | valor
+  const mx = Math.max(1, ...itens.map(x => x.v));
+  return `<div class="mp-lista">${itens.map(x => `<div class="mp-lin"><div class="mp-m">${ml(x.m)}</div><div class="mp-bs"><i style="width:${Math.max(x.v ? 2 : 0, x.v / mx * 100)}%;background:${cor}"></i></div><div class="mp-v">${x.v ? fmtK(x.v) : '—'}</div></div>`).join('')}</div>`;
+}
+const viewParcOrig = viewInstallments;
+viewInstallments = function () {
+  const h = viewParcOrig(); if (!CEL()) return h;
+  const corte = h.indexOf('<div class="card"><div class="row"><div><h2>Linha do tempo'); if (corte < 0) return h;
+  const cur = curMonth(), act = installmentGroups().filter(g => g.end >= cur).sort((a, b) => b.val - a.val || a.end.localeCompare(b.end));
+  const noMes = m => act.filter(g => g.start <= m && g.end >= m).reduce((a, g) => a + g.val, 0);
+  const prox = []; for (let k = 0; k < 12; k++) { const m = addMonth(cur, k); prox.push({ m, v: noMes(m) }); }
+  const lista = (todasParc ? act : act.slice(0, 8)).map(x => {
+    const pago = Math.max(0, Math.min(x.t, monthsDiff(x.start, cur))), c = catById(x.cat).color;
+    return `<div class="mp-parc"><div class="mp-pt"><span>${ico(x.cat)} ${esc(x.desc.replace(/\s*\(?parcela.*$/i, ''))}</span><b>${fmt0(x.val)}</b></div>
+      <div class="mp-pb"><i style="width:${pago / x.t * 100}%;background:${c}"></i></div>
+      <div class="mp-ps">${esc(acctById(x.acct).name)} · ${pago}/${x.t} · até ${ml(x.end)}</div></div>`;
+  }).join('');
+  return h.slice(0, corte) + `<div class="card"><h2>📆 Próximos meses</h2>${listaMeses(prox, '#b49bff')}</div>
+    <div class="card"><h2>🧾 Parcelas ativas (${act.length})</h2>${lista}
+    ${act.length > 8 ? `<button class="mp-vertodas" id="mpTodasParc">${todasParc ? 'mostrar menos' : 'ver todas (' + act.length + ')'}</button>` : ''}</div>`;
+};
+const bindParcOrig = bind.parcelas;
+bind.parcelas = function () { if (bindParcOrig) bindParcOrig.apply(this, arguments); const b = document.getElementById('mpTodasParc'); if (b) b.onclick = () => { todasParc = !todasParc; render(); }; };
+const viewAnoOrig = viewYear;
+viewYear = function () {
+  const h = viewAnoOrig(); if (!CEL()) return h;
+  const i = h.indexOf('<div class="card"><h2>Mês a mês</h2>'), j = h.indexOf('<div class="card"><h2>Mapa de calor'); if (i < 0) return h;
+  const cur = curMonth(), ms = allMonths().filter(m => m <= cur).slice(-12).reverse();
+  const mx = Math.max(1, ...ms.map(m => Math.max(summ(m).inc, summ(m).exp)));
+  const linhas = ms.map(m => { const s = summ(m), sob = s.inc - s.exp - s.inv;
+    return `<div class="mp-lin ym" data-m="${m}"><div class="mp-m">${ml(m)}${m === cur ? '*' : ''}</div>
+      <div class="mp-bs duas"><i style="width:${s.inc / mx * 100}%;background:#8ab4ff"></i><i style="width:${s.exp / mx * 100}%;background:#ff8fab"></i></div>
+      <div class="mp-v ${sob < 0 ? 'neg' : 'pos'}">${sob >= 0 ? '+' : ''}${fmtK(sob)}</div></div>`; }).join('');
+  return h.slice(0, i) + `<div class="card"><h2>Mês a mês</h2><div class="legend mp-leg"><span><span class="dot" style="background:#8ab4ff"></span>Renda</span><span><span class="dot" style="background:#ff8fab"></span>Gastos</span><span>sobra</span></div>
+    <div class="mp-lista">${linhas}</div></div>` + (j > i ? h.slice(j) : '');
+};
 const renderOrig = render;
-window.render = function () { const r = renderOrig.apply(this, arguments); try { enxugar(); } catch (e) {} return r; };
+window.render = function () { const r = renderOrig.apply(this, arguments); try { enxugar(); } catch (e) { console.error(e); } return r; };
+addEventListener('resize', () => { clearTimeout(window.__mpRs); window.__mpRs = setTimeout(render, 300); });
 botaoMenu();
 { const br = document.querySelector('.side .brand'); if (br) br.innerHTML = 'Meu Porquinho'; }
 if (innerWidth <= 860 && ['plano', 'config'].includes(ui.tab)) { ui.tab = 'mes'; location.hash = 'mes'; } // abas que ficam só no computador
