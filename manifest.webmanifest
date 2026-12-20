@@ -1,0 +1,5 @@
+{
+  "name": "Meu Porquinho", "short_name": "Porquinho", "start_url": "./", "scope": "./", "display": "standalone",
+  "background_color": "#fff7fb", "theme_color": "#ffe3ef",
+  "icons": [{"src": "icone.png", "sizes": "256x256", "type": "image/png", "purpose": "any"}]
+}
