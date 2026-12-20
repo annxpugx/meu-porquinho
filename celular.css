@@ -123,7 +123,7 @@
   .card.mp-rec > h2::after { content: '›'; font-size: 22px; line-height: 1; color: #d9a3bd; transition: transform .2s; }
   .card.mp-rec.aberto > h2 { margin-bottom: 8px !important; }
   .card.mp-rec.aberto > h2::after { transform: rotate(90deg); }
-  .card.mp-rec:not(.aberto) > :not(h2) { display: none !important; }
+  .card.mp-rec:not(.aberto) > :not(h2):not(.mp-cab) { display: none !important; }
   .card.mp-rec:not(.aberto) { padding-top: 12px !important; padding-bottom: 12px !important; }
   .bars .b.mp-oculta { display: none !important; }
   .mp-vertodas { display: block; margin: 8px auto 0; border: 0; background: #fff0f6; color: #d9467a; font: inherit; font-weight: 800; font-size: 13px; border-radius: 99px; padding: 8px 16px; cursor: pointer; }
@@ -197,3 +197,20 @@
 .mp-fval.pos { color: #2fa36b; } .mp-fval.neg { color: #e0507f; }
 @keyframes mpSobe { from { transform: translateY(100%); } }
 @keyframes mpFade { from { opacity: 0; } }
+@media (max-width: 860px) {
+  /* cabeçalho de cartão que fica numa linha (viagens): título, datas e total visíveis mesmo recolhido */
+  .card > .mp-cab { cursor: pointer; flex-wrap: nowrap !important; align-items: flex-start !important; gap: 10px; margin: 0 !important; }
+  .card > .mp-cab > div:first-child { min-width: 0; flex: 1; }
+  .card > .mp-cab h2 { font-size: 15px !important; margin: 0 0 2px !important; }
+  .card > .mp-cab h2::after { display: none; }
+  .card .hint.mp-mostra { display: block !important; font-size: 12px !important; }
+  .card > .mp-cab .kpi { padding: 0 !important; }
+  .card > .mp-cab .kpi .val { font-size: 17px !important; }
+  .card.mp-rec.aberto > .mp-cab { margin-bottom: 8px !important; }
+  /* formulários de data ocupando a linha toda */
+  label:has(> input[type=date]) { display: flex; align-items: center; gap: 8px; width: 100%; }
+  label > input[type=date] { flex: 1; min-width: 0; }
+  .card input[placeholder^="Destino"] { width: 100% !important; max-width: none !important; }
+  /* aviso rápido acima do menu de baixo */
+  #toast { bottom: calc(env(safe-area-inset-bottom) + 86px) !important; max-width: 90vw; z-index: 60 !important; }
+}

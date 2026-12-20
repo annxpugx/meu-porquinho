@@ -258,7 +258,9 @@ function enxugar() {
     if (novo) { const emoji = (t.match(/^\p{Extended_Pictographic}\uFE0F?\s*/u) || [''])[0]; h.textContent = emoji + novo[1]; }
     if (RECOLHE.some(x => t.includes(x))) {
       c.classList.add('mp-rec'); if (ABERTOS.has(t)) c.classList.add('aberto');
-      h.onclick = () => { c.classList.toggle('aberto'); c.classList.contains('aberto') ? ABERTOS.add(t) : ABERTOS.delete(t); rolarGraficos(c); };
+      const cab = h.parentElement === c ? h : [...c.children].find(x => x.contains(h));  // o título pode estar dentro de uma linha (ex.: viagens)
+      if (cab !== h) { cab.classList.add('mp-cab'); cab.querySelectorAll('.hint').forEach(x => x.classList.add('mp-mostra')); }
+      cab.onclick = e => { if (e.target.closest('input,button,select,a,label')) return; c.classList.toggle('aberto'); c.classList.contains('aberto') ? ABERTOS.add(t) : ABERTOS.delete(t); rolarGraficos(c); };
     }
   });
   main.querySelectorAll('.grid').forEach(g => { if (!g.children.length) g.remove(); });
