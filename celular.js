@@ -1,3 +1,4 @@
+window.MP_APARELHO = 'celular';
 /* Meu Porquinho no celular: sincronização direto do aparelho pela API da Pluggy (com a sua chave,
    guardada só aqui), e o "pacote" que traz do computador os ajustes já feitos.
    Os dados e as chaves de acesso ficam só neste aparelho. Nada aqui é enviado para outro lugar além da Pluggy. */
@@ -103,7 +104,8 @@ const P = { rodando: false, msg: '', erro: '', info: jget(K.info) || {} };
 function mostra() { if (ui.tab === 'importar') render(); const b = document.getElementById('mpSync'); if (b) b.textContent = P.rodando ? '⏳ Sincronizando…' : '🔄 Sincronizar'; }
 async function sincronizar() {
   if (P.rodando) return;
-  if (!conectado()) { ui.tab = 'importar'; location.hash = 'importar'; render(); toast('Coloque a chave da Pluggy primeiro'); return; }
+  if (!conectado()) {
+    ui.tab = 'importar'; location.hash = 'importar'; render(); toast('Coloque a chave da Pluggy primeiro'); return; }
   P.rodando = true; P.erro = ''; P.msg = 'começando…'; mostra();
   try {
     const dados = await baixar(m => { P.msg = m; const el = document.getElementById('mpMsg'); if (el) el.textContent = m; });
@@ -113,7 +115,7 @@ async function sincronizar() {
     await aplicar(dados, hist);
     P.info.sincronizadoEm = new Date().toISOString(); jset(K.info, P.info);
     P.msg = ''; toast('Sincronizado 🐷');
-    if (typeof sincAlteracoes === 'function') sincAlteracoes(true);
+    if (typeof sincAlteracoes === 'function') await sincAlteracoes(true); // envia ao GitHub o que chegou da Pluggy
   } catch (e) {
     P.erro = e.message || String(e); P.msg = '';
   } finally { P.rodando = false; render(); mostra(); }
@@ -195,7 +197,7 @@ const bindOrig = bind.importar;
 bind.importar = function () {
   if (bindOrig) try { bindOrig(); } catch (e) {}
   const $ = id => document.getElementById(id);
-  if ($('mpSyncBtn')) $('mpSyncBtn').onclick = sincronizar;
+  if ($('mpSyncBtn')) $('mpSyncBtn').onclick = sincronizarTudo;
   if ($('mpSalvar')) $('mpSalvar').onclick = () => {
     const c = chaves(), cid = $('mpCid').value.trim(), sec = $('mpSec').value.trim();
     const itens = $('mpItens').value.split(/[\s,;]+/).map(x => x.trim()).filter(Boolean);
@@ -215,7 +217,7 @@ bind.importar = function () {
 function botaoMenu() {
   const nav = document.getElementById('nav'); if (!nav || document.getElementById('mpSync')) return;
   const b = document.createElement('button'); b.id = 'mpSync'; b.textContent = '🔄 Sincronizar';
-  b.onclick = e => { e.stopPropagation(); sincronizar(); };
+  b.onclick = e => { e.stopPropagation(); sincronizarTudo(); };
   const side = document.querySelector('.side'); if (side) side.appendChild(b); else nav.insertBefore(b, nav.firstChild);
   const curto = { mes: 'Mês', ano: '12 meses', lanc: 'Lançamentos', parcelas: 'Parcelas', recorrentes: 'Fixos', invest: 'Investimentos', viagens: 'Viagens', plano: 'Pensão', importar: 'Bancos', config: 'Ajustes' };
   const icone = { importar: '🔗' };
@@ -390,9 +392,19 @@ if ('serviceWorker' in navigator) {
   const tinha = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (tinha && !recarregando) { recarregando = true; location.reload(); } });
 }
+// arrastar para baixo (e o botão 🔄): traz o que mudou no computador (GitHub), busca dados novos na Pluggy e envia tudo
+async function sincronizarTudo() {
+  const git = typeof sincLigado === 'function' && sincLigado();
+  if (!git && !conectado()) { sincronizar(); return; }
+  P.rodando = true; mostra();
+  try { if (git) await sincAlteracoes(true); } finally { P.rodando = false; }
+  if (conectado()) await sincronizar(); else mostra();
+  if (git) { const I = sincInfo(); toast(I.erro ? '⚠️ ' + I.erro : 'Tudo em dia 🐷'); }
+}
 async function atualizarTudo() {
   try { if (swReg) await swReg.update(); } catch (e) {}
-  if (conectado()) await sincronizar(); else location.reload();
+  const git = typeof sincLigado === 'function' && sincLigado();
+  if (git || conectado()) await sincronizarTudo(); else location.reload();
 }
 {
   const ind = document.createElement('div'); ind.id = 'mpPuxa'; document.body.appendChild(ind);

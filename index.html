@@ -207,10 +207,25 @@ th.sortable{cursor:pointer;user-select:none;white-space:nowrap}th.sortable:hover
 .tvBtn{border:1.5px solid #f3dfea;background:#fff;color:#9a7aa5;border-radius:99px;font:inherit;font-size:12px;font-weight:700;padding:2px 8px;cursor:pointer;white-space:nowrap}
 .tvBtn.on{background:#eef6ff;border-color:#bcd6ff;color:#3a6fc4}
 .gl small .tvBtn{font-size:11px;padding:0 6px;margin-right:2px}
+#splash{position:fixed;inset:0;z-index:999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;
+  background:radial-gradient(circle at 50% 40%,#fff6fb 0,#ffe3f0 55%,#fcd3e6 100%);color:#b0487a;font-family:'Segoe UI',system-ui,sans-serif;transition:opacity .35s}
+#splash.sai{opacity:0;pointer-events:none}
+#splash .porco{font-size:68px;animation:spPula .9s ease-in-out infinite;filter:drop-shadow(0 8px 6px #e79ab955)}
+#splash .sombra{width:58px;height:9px;border-radius:50%;background:#e79ab955;animation:spSombra .9s ease-in-out infinite;margin-top:-6px}
+#splash b{font-size:20px;letter-spacing:.3px}
+#splash .pts{display:flex;gap:6px}#splash .pts i{width:8px;height:8px;border-radius:50%;background:#f29bbf;animation:spPt 1s infinite}
+#splash .pts i:nth-child(2){animation-delay:.15s}#splash .pts i:nth-child(3){animation-delay:.3s}
+@keyframes spPula{0%,100%{transform:translateY(0)}50%{transform:translateY(-16px)}}
+@keyframes spSombra{0%,100%{transform:scale(1);opacity:.9}50%{transform:scale(.7);opacity:.5}}
+@keyframes spPt{0%,100%{opacity:.25;transform:scale(.8)}50%{opacity:1;transform:scale(1.1)}}
+#mpStatus{position:fixed;right:18px;bottom:18px;z-index:80;background:#fff;border:1.5px solid #f6d2e3;color:#8a4f6e;border-radius:99px;padding:8px 14px;
+  font-size:13px;font-weight:700;box-shadow:0 6px 18px #e79ab944;transition:opacity .4s,transform .4s;max-width:70vw}
+#mpStatus.some{opacity:0;transform:translateY(10px);pointer-events:none}
 </style>
-<link rel="stylesheet" href="celular.css?v=1b0e7f93">
+<link rel="stylesheet" href="celular.css?v=35661c82">
 </head>
 <body>
+<div id="splash"><div class="porco">🐷</div><div class="sombra"></div><b>Meu Porquinho</b><div class="pts"><i></i><i></i><i></i></div></div>
 <aside class="side">
   <div class="logo"><div class="piggy" id="logoPig"></div><div class="brand">Minhas<br>Finanças<small>meu porquinho</small></div></div>
   <nav id="nav">
@@ -230,7 +245,7 @@ th.sortable{cursor:pointer;user-select:none;white-space:nowrap}th.sortable:hover
 <main id="app"></main>
 <div id="modal"><div class="box" id="modalBox"></div></div>
 <div id="toast"></div>
-<script src="leitor.js?v=1b0e7f93"></script>
+<script src="leitor.js?v=35661c82"></script>
 <script>
 'use strict';
 // ====================== Configuração padrão ======================
@@ -1277,88 +1292,66 @@ bind.viagens=()=>{
 };
 
 // ====================== Sincronização PC ⇄ celular ======================
-// Só as SUAS alterações (categorias trocadas, viagens, reembolsos, regras, lançamentos manuais, ajustes) vão para
+// Os dados do app vão para
 // um arquivo cifrado (AES-GCM, senha só sua) no repositório privado do GitHub. Os lançamentos do banco continuam
 // vindo da Pluggy em cada aparelho. A chave e a senha ficam só no aparelho (fora do OneDrive).
 const SINC={repo:'annxpugx/meu-porquinho-dados',arq:'alteracoes.json',k:'mp-sinc',kb:'mp-sinc-base',ki:'mp-sinc-info',ks:'mp-sinc-sujo'};
 const sincLe=k=>{try{return JSON.parse(localStorage.getItem(k));}catch(e){return null;}};
 const sincCfg=()=>sincLe(SINC.k)||{},sincInfo=()=>sincLe(SINC.ki)||{};
 const sincLigado=()=>{const c=sincCfg();return !!(c.token&&c.senha)&&!MODO_COPIA;};
-const SINC_SET=['trips','ownNames','bolsaBB','plan','salaryNext'],SINC_ST=['rules','categories','recurManual','recur','saldoManual'];
-const sj=x=>x===undefined?'':JSON.stringify(x);
-// o que é "seu" no estado agora
+// Sincroniza o ESTADO INTEIRO (lançamentos, viagens, marcações, categorias, regras, saldos…): os dois aparelhos
+// ficam iguais. Ficam só no aparelho: chave da IA e o registro da última importação.
+const SINC_FORA=new Set(['auto','ai','v','theme2','txs','settings']),SINC_FORA_SET=new Set(['apiKey','aiMode','trips']);
+const sincAparelho=()=>window.MP_APARELHO||'computador';
+// texto canônico (chaves em ordem) para comparar sem se enganar com a ordem dos campos
+const sj=x=>x===undefined?'':JSON.stringify(x,(k,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.keys(v).sort().reduce((o,kk)=>(o[kk]=v[kk],o),{}):v);
 function sincFoto(){
-  const tx={};
-  for(const t of state.txs){
-    const e={};
-    if(String(t.id).startsWith('man:'))e.novo={acct:t.acct,date:t.date,month:t.month,desc:t.desc,amount:t.amount};
-    if(t.userSet||e.novo){e.u=1;e.c=t.trip?(t.catOrig||'viagem'):t.cat;}
-    if(t.tripManual){e.tm=1;if(t.trip)e.tr=t.trip;}
-    if(t.reemb)e.re=t.reemb;
-    if(t.descManual)e.d=t.desc;
-    if(Object.keys(e).length)tx[t.id]=e;
-  }
-  const s={};
-  SINC_SET.forEach(k=>{if(state.settings[k]!==undefined)s['settings.'+k]=state.settings[k];});
-  SINC_ST.forEach(k=>{if(state[k]!==undefined)s[k]=state[k];});
-  return {tx,s};
+  const e={};
+  for(const t of state.txs)if(!t.demo)e['tx:'+t.id]=t;
+  for(const x of state.settings.trips||[])if(x&&x.name)e['trip:'+x.name]=x;
+  for(const k of Object.keys(state))if(!SINC_FORA.has(k))e['k:'+k]=state[k];
+  for(const k of Object.keys(state.settings||{}))if(!SINC_FORA_SET.has(k))e['s:'+k]=state.settings[k];
+  return e;
 }
-// junta três versões: L (aqui agora), B (último arquivo combinado que este aparelho viu) e R (arquivo do GitHub).
-// O que só um lado mudou, vale; se os dois mudaram a mesma coisa, vale a mudança mais recente.
+// junta três versões de cada item: L (aqui agora), B (último arquivo combinado que este aparelho viu) e R (GitHub).
+// O que só um lado mudou, vale; se os dois mudaram o mesmo item, vale a mudança mais recente.
+// quanto do lançamento foi decidido à mão (na primeira junção, a versão com mais decisões suas vence)
+const sincMao=v=>v?(v.userSet?1:0)+(v.tripManual?2:0)+(v.reemb?1:0)+(v.descManual?1:0):0;
 function sincJunta(L,B,R,lem,preferRemoto){
-  const out={tx:{},s:{}},mud={tx:{},s:{}},ids=new Set(state.txs.map(t=>t.id));
-  for(const nome of ['tx','s']){
-    const l=L[nome],b=(B&&B[nome])||{},r=(R&&R[nome])||{};
-    const existe=id=>nome==='s'||ids.has(id)||String(id).startsWith('man:');
-    for(const id of new Set([...Object.keys(l),...Object.keys(b),...Object.keys(r)])){
-      const lv=l[id],bv=b[id],rv=r[id],aus=lv===undefined&&!existe(id); // lançamento que não existe neste aparelho: não é exclusão
-      const lc=!aus&&sj(lv)!==sj(bv&&bv.v),rc=sj(rv&&rv.v)!==sj(bv&&bv.v);
-      let fica=bv;
-      if(lc&&rc)fica=sj(lv)===sj(rv&&rv.v)?rv:(preferRemoto||((rv?rv.em:(R&&R.em))||0)>lem?rv:(lv===undefined?undefined:{v:lv,em:lem}));
-      else if(lc)fica=lv===undefined?undefined:{v:lv,em:lem};
-      else if(rc)fica=rv;
-      if(fica&&fica.v!==undefined)out[nome][id]=fica;
-      const nv=fica?fica.v:undefined;
-      if(!aus&&sj(nv)!==sj(lv))mud[nome][id]=nv===undefined?null:nv;
-    }
+  const out={},mud=[],b=(B&&B.e)||{},r=(R&&R.e)||{},inicial=!B;
+  for(const id of new Set([...Object.keys(L),...Object.keys(b),...Object.keys(r)])){
+    const lv=L[id],bv=b[id],rv=r[id],ls=sj(lv),bs=sj(bv&&bv.v),rs=sj(rv&&rv.v),lc=ls!==bs,rc=rs!==bs;
+    let fica=bv;
+    const maoL=inicial&&id.startsWith('tx:')?sincMao(lv):0,maoR=inicial&&id.startsWith('tx:')?sincMao(rv&&rv.v):0;
+    if(lc&&rc&&ls!==rs&&maoL!==maoR&&lv!==undefined&&rv)fica=maoL>maoR?{v:lv,em:lem}:rv;
+    else if(lc&&rc)fica=ls===rs?rv:(preferRemoto||((rv?rv.em:(R&&R.em))||0)>lem)?rv:(lv===undefined?undefined:{v:lv,em:lem});
+    else if(lc)fica=lv===undefined?undefined:{v:lv,em:lem};
+    else if(rc)fica=rv;
+    if(fica&&fica.v!==undefined)out[id]=fica;
+    if(sj(fica&&fica.v)!==ls)mud.push(id);
   }
   return {out,mud};
 }
-function sincAplicaTx(id,e,t){
-  if(!t){if(!e||!e.novo)return;t={id,...e.novo,cat:e.c||'outros',locked:true};state.txs.push(t);}
-  if(!e){
-    if(String(id).startsWith('man:')){state.txs=state.txs.filter(x=>x!==t);return;}
-    if(t.trip&&t.tripManual){if(t.catOrig)t.cat=t.catOrig;delete t.catOrig;delete t.trip;}
-    delete t.tripManual;delete t.reemb;delete t.descManual;
-    if(t.userSet){delete t.userSet;t.locked=false;const c=categorize(t);if(t.trip)t.catOrig=c;else t.cat=c;}
-    return;
-  }
-  if(e.novo)Object.assign(t,e.novo);
-  let base=t.trip?(t.catOrig||t.cat):t.cat;
-  if(e.u){t.userSet=true;t.locked=true;base=e.c;}else if(t.userSet){delete t.userSet;t.locked=false;base=categorize(t);}
-  if(e.tm){t.tripManual=true;
-    if(e.tr){t.trip=e.tr;t.cat='viagem';if(base!=='viagem')t.catOrig=base;else delete t.catOrig;}
-    else{delete t.trip;delete t.catOrig;t.cat=base;}}
-  else{delete t.tripManual;if(t.trip){if(base!=='viagem')t.catOrig=base;}else{t.cat=base;delete t.catOrig;}}
-  if(e.re)t.reemb=e.re;else delete t.reemb;
-  if(e.d!==undefined){t.desc=e.d;t.descManual=true;}else delete t.descManual;
-}
 let sincAplicando=false,sincRodando=false,sincTimer=null;
-function sincAplica(mud){
-  const ids=Object.keys(mud.tx),ks=Object.keys(mud.s);if(!ids.length&&!ks.length)return 0;
+// troca o estado deste aparelho pelo combinado (sem mexer no que é só do aparelho)
+function sincAplica(M,mud){
+  if(!mud.length)return 0;
   sincAplicando=true;
   try{
-    const byId=new Map(state.txs.map(t=>[t.id,t]));
-    for(const id of ids)sincAplicaTx(id,mud.tx[id]||undefined,byId.get(id));
+    const txs=[],vistos=new Set();
+    for(const t of state.txs){const k='tx:'+t.id;if(M[k]){txs.push(M[k].v);vistos.add(k);}}
+    for(const k of Object.keys(M))if(k.startsWith('tx:')&&!vistos.has(k))txs.push(M[k].v);
+    state.txs=txs;
+    state.settings.trips=Object.keys(M).filter(k=>k.startsWith('trip:')).map(k=>M[k].v).sort((a,b)=>a.from.localeCompare(b.from));
     let regras=false;
-    for(const k of ks){const v=mud.s[k],val=v===null?undefined:JSON.parse(JSON.stringify(v));
-      if(k.startsWith('settings.')){const kk=k.slice(9);if(val===undefined)delete state.settings[kk];else state.settings[kk]=val;}
-      else{if(val===undefined){if(k!=='rules'&&k!=='categories')delete state[k];}else state[k]=val;if(k==='rules'||k==='categories')regras=true;}}
+    for(const id of mud){const e=M[id];
+      if(id.startsWith('k:')){const k=id.slice(2);if(e)state[k]=e.v;else if(!['rules','categories','accounts'].includes(k))delete state[k];if(k==='rules'||k==='categories')regras=true;}
+      else if(id.startsWith('s:')){const k=id.slice(2);if(e)state.settings[k]=e.v;else delete state.settings[k];}}
     if(regras)reapplyRules();else applyTrips();
     save();
   }finally{sincAplicando=false;}
   const y=window.scrollY;render();window.scrollTo(0,y);
-  return ids.length+ks.length;
+  return mud.length;
 }
 // criptografia: chave derivada da senha (PBKDF2), conteúdo cifrado com AES-GCM
 const b64=u8=>{let s='';for(let i=0;i<u8.length;i+=8192)s+=String.fromCharCode.apply(null,u8.subarray(i,i+8192));return btoa(s);};
@@ -1368,12 +1361,18 @@ async function sincKey(senha,salt){const k=senha+'|'+b64(salt);if(sincChave&&sin
   const base=await crypto.subtle.importKey('raw',new TextEncoder().encode(senha),'PBKDF2',false,['deriveKey']);
   const key=await crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:310000,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
   sincChave={k,key};return key;}
+const sincZip=async u8=>new Uint8Array(await new Response(new Blob([u8]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
+const sincUnzip=async u8=>new Uint8Array(await new Response(new Blob([u8]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
 async function sincCifra(obj,senha,salt){const iv=crypto.getRandomValues(new Uint8Array(12)),key=await sincKey(senha,salt);
-  const ct=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},key,new TextEncoder().encode(JSON.stringify(obj))));
-  return {tipo:'meu-porquinho-alteracoes',v:1,salt:b64(salt),iv:b64(iv),dados:b64(ct)};}
-async function sincDecifra(env,senha){const key=await sincKey(senha,unb64(env.salt));
-  try{return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(env.iv)},key,unb64(env.dados))));}
-  catch(e){throw new Error('a senha não abre o arquivo do GitHub (use a mesma senha nos dois aparelhos)');}}
+  let pt=new TextEncoder().encode(JSON.stringify(obj)),z=0;
+  if(typeof CompressionStream!=='undefined'){pt=await sincZip(pt);z=1;}  // comprimido: o estado inteiro fica pequeno
+  const ct=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},key,pt));
+  return {tipo:'meu-porquinho-alteracoes',v:2,z,salt:b64(salt),iv:b64(iv),dados:b64(ct)};}
+async function sincDecifra(env,senha){const key=await sincKey(senha,unb64(env.salt));let pt;
+  try{pt=new Uint8Array(await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(env.iv)},key,unb64(env.dados)));}
+  catch(e){throw new Error('a senha não abre o arquivo do GitHub (use a mesma senha nos dois aparelhos)');}
+  if(env.z)pt=await sincUnzip(pt);
+  return JSON.parse(new TextDecoder().decode(pt));}
 async function sincGH(met,corpo){
   const r=await fetch('https://api.github.com/repos/'+SINC.repo+'/contents/'+SINC.arq+(met==='GET'?'?ref=main':''),{method:met,cache:'no-store',
     headers:Object.assign({Authorization:'Bearer '+sincCfg().token,Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'},corpo?{'Content-Type':'application/json'}:{}),
@@ -1400,19 +1399,22 @@ async function sincAlteracoes(silencioso){
       const g=await sincGH('GET');let R=null,salt;
       if(g){const env=JSON.parse(atob(g.content.replace(/\s/g,'')));R=await sincDecifra(env,c.senha);salt=unb64(env.salt);}
       else salt=crypto.getRandomValues(new Uint8Array(16));
-      const B=sincLe(SINC.kb),lem=+(localStorage.getItem(SINC.ks)||Date.now());
-      const {out,mud}=sincJunta(sincFoto(),B,R,lem,!B);
-      const novo={v:1,em:Date.now(),tx:out.tx,s:out.s};
-      const mesmo=(a,b)=>{const ka=Object.keys(a||{}),kb=Object.keys(b||{});return ka.length===kb.length&&ka.every(k=>sj(a[k])===sj((b||{})[k]));};
-      const igual=R&&mesmo(R.tx,novo.tx)&&mesmo(R.s,novo.s);
-      if(!igual){
-        const p=await sincGH('PUT',{message:'alterações do '+(window.innerWidth<=860?'celular':'computador'),content:btoa(JSON.stringify(await sincCifra(novo,c.senha,salt))),sha:g?g.sha:undefined,branch:'main'});
+      if(R&&R.v!==2)R=null;                       // arquivo do formato antigo (só marcações): é substituído
+      let B=sincLe(SINC.kb);if(B&&B.v!==2)B=null;
+      const lem=+(localStorage.getItem(SINC.ks)||Date.now());
+      // primeira vez neste aparelho: no celular vale o que está no GitHub; no computador, o computador
+      const {out,mud}=sincJunta(sincFoto(),B,R,lem,!B&&sincAparelho()==='celular');
+      const mesmo=R&&Object.keys(R.e).length===Object.keys(out).length&&Object.keys(out).every(k=>R.e[k]&&R.e[k].em===out[k].em&&sj(R.e[k].v)===sj(out[k].v));
+      const novo=JSON.parse(JSON.stringify({v:2,em:Date.now(),origem:sincAparelho(),e:out}));
+      if(!mesmo){
+        const p=await sincGH('PUT',{message:'dados do '+sincAparelho(),content:btoa(JSON.stringify(await sincCifra(novo,c.senha,salt))),sha:g?g.sha:undefined,branch:'main'});
         if(p&&p.conflito)continue; // o outro aparelho gravou no meio: lê de novo e junta
       }
-      localStorage.setItem(SINC.kb,JSON.stringify(igual?R:novo));localStorage.removeItem(SINC.ks);
-      const n=sincAplica(mud);
+      try{localStorage.setItem(SINC.kb,JSON.stringify(mesmo?R:novo));}catch(e){localStorage.removeItem(SINC.kb);}
+      localStorage.removeItem(SINC.ks);
+      const n=sincAplica(novo.e,mud);
       I.em=new Date().toISOString();I.erro='';feito=true;
-      if(n&&!silencioso)toast(n+' alteração(ões) do outro aparelho 🔄');
+      if(n&&!silencioso)toast(n>15?'Dados do outro aparelho trazidos 🔄':n+' alteração(ões) do outro aparelho 🔄');
     }
     if(!feito)throw new Error('o outro aparelho estava gravando ao mesmo tempo; tente de novo');
   }catch(e){I.erro=e.message||String(e);}
@@ -1428,7 +1430,7 @@ function sincCard(){
   const c=sincCfg(),on=sincLigado();
   return `<div class="card" id="sincCard"><h2>🔄 PC ⇄ celular</h2>
    ${on?`<p class="hint" id="sincStatus" style="margin:4px 0 10px">${sincTexto()}</p><div class="row"><button class="primary" id="sincJa">Sincronizar agora</button><button class="small" id="sincTrocar">trocar chave ou senha</button><button class="small danger" id="sincDes">desligar</button></div>`
-   :`<p class="hint">Suas alterações (categorias, viagens, reembolsos, regras e lançamentos manuais) passam sozinhas entre o computador e o celular, num arquivo cifrado no seu repositório privado do GitHub. Use a <b>mesma chave e a mesma senha</b> nos dois aparelhos.</p>`}
+   :`<p class="hint">Todos os dados (lançamentos, viagens, marcações, categorias, regras e saldos) ficam iguais no computador e no celular, num arquivo cifrado no seu repositório privado do GitHub. Use a <b>mesma chave e a mesma senha</b> nos dois aparelhos.</p>`}
    <div id="sincForm" style="${on?'display:none;':''}margin-top:10px"><div class="grid" style="gap:8px">
     <label>Chave do GitHub <input id="sincTok" type="password" autocomplete="off" spellcheck="false" placeholder="${c.token?'guardada (deixe vazio para manter)':'github_pat_…'}" style="width:100%"></label>
     <label>Senha da criptografia <input id="sincSen" type="password" autocomplete="new-password" placeholder="${c.senha?'guardada (deixe vazio para manter)':'mínimo 8 caracteres'}" style="width:100%"></label></div>
@@ -1448,6 +1450,36 @@ function bindSinc(){
     localStorage.setItem(SINC.k,JSON.stringify(c));localStorage.removeItem(SINC.ki);render();sincAlteracoes();};
 }
 
+// ---- ao abrir o app no computador: sincroniza GitHub e Pluggy em segundo plano, com um aviso no canto
+function statusSinc(msg,some){let el=document.getElementById('mpStatus');
+  if(!el){el=document.createElement('div');el.id='mpStatus';document.body.appendChild(el);}
+  el.innerHTML=msg;el.classList.remove('some');clearTimeout(el._t);if(some)el._t=setTimeout(()=>el.classList.add('some'),some);}
+const recarregaScript=src=>new Promise(res=>{const s=document.createElement('script');s.src=src+'?t='+Date.now();s.onload=s.onerror=()=>{s.remove();res();};document.head.appendChild(s);});
+async function pluggyAbrir(){
+  let st=null; // o ajudante pode estar ligando: tenta por alguns segundos, relendo o código de acesso dele
+  for(let i=0;i<16&&!st;i++){try{const j=await plCall('/pluggy/status');if(j&&j.ok)st=j;}catch(e){}
+    if(!st){await new Promise(r=>setTimeout(r,500));await recarregaScript('ia-token.js');}}
+  if(!st)return 'o ajudante não respondeu (feche e abra pelo Meu Porquinho)';
+  ui.pl.st=st;
+  if(!st.configurado&&!st.mcp)return null; // Pluggy não conectada neste computador
+  const idade=st.sincronizadoEm?Date.now()-new Date(st.sincronizadoEm):1e12;
+  if(idade>10*60e3){
+    statusSinc('🔄 Buscando dados novos na Pluggy…');
+    try{const j=await plCall('/pluggy/sincronizar',{});ui.pl.st=j;if(!j.ok)return 'Pluggy: '+(j.erro||'erro');}catch(e){return 'Pluggy: o ajudante parou de responder';}
+    await recarregaScript('dados-extratos.js');
+    const y=window.scrollY;mergeExtratos();render();window.scrollTo(0,y);
+  }
+  return null;
+}
+async function sincTudoAbrir(){
+  if(MODO_COPIA)return;
+  statusSinc('🔄 Sincronizando…');
+  const erros=[];
+  if(sincLigado()){await sincAlteracoes(true);if(sincInfo().erro)erros.push('GitHub: '+esc(sincInfo().erro));}   // 1) traz o que mudou no celular
+  const e=await pluggyAbrir();if(e)erros.push(esc(e));                                                            // 2) dados novos dos bancos
+  if(sincLigado()){await sincAlteracoes(true);if(sincInfo().erro&&!erros.some(x=>x.startsWith('GitHub')))erros.push('GitHub: '+esc(sincInfo().erro));} // 3) envia tudo
+  statusSinc(erros.length?'⚠️ '+erros.join(' · '):'✅ Tudo em dia',erros.length?9000:2500);
+}
 // ====================== Planejamento: fim da pensão ======================
 function planData(){
   const P=state.settings.plan,cur=curMonth();
@@ -1875,7 +1907,7 @@ async function plCall(path,body){
   return r.json();
 }
 async function plStatus(){try{const j=await plCall('/pluggy/status');ui.pl.st=j;}catch(e){ui.pl.st={erroAjudante:true};}render();}
-async function plSalvar(sinc){
+async function plSalvar(sinc){if(sinc&&typeof sincAlteracoes==='function')sincAlteracoes();
   const P=ui.pl,v=id=>(document.getElementById(id)||{}).value||'';
   const contas={};document.querySelectorAll('.plMap').forEach(s=>{if(s.value)contas[s.dataset.id]=s.value;});
   const body={clientId:v('plId').trim(),clientSecret:v('plSec').trim(),itens:v('plItens'),contas,sincronizar:!!sinc};
@@ -2002,8 +2034,9 @@ agendarCopiaCelular(5000);
 (()=>{const m=sessionStorage.getItem('posImport');if(m){sessionStorage.removeItem('posImport');ui.tab='importar';location.hash='importar';ui.imp.msg=m+(state.auto&&state.auto.novos?`<br>🐷 <b>${state.auto.novos} lançamento(s) novo(s)</b> entraram no app.`:'<br>Nenhum lançamento novo (já estavam no app).');ui.imp.msgType='good';}})();
 window.addEventListener('hashchange',()=>{const t=location.hash.slice(1);if(t&&t!==ui.tab){ui.tab=t;render();}});
 render();
-if(sincLigado())setTimeout(()=>sincAlteracoes(true),1200);
+{const sp=document.getElementById('splash');if(sp){sp.classList.add('sai');setTimeout(()=>sp.remove(),400);}}
+setTimeout(()=>{if(window.MP_APARELHO==='celular'){if(sincLigado())sincAlteracoes(true);}else sincTudoAbrir();},250);
 </script>
-<script src="celular.js?v=1b0e7f93"></script>
+<script src="celular.js?v=35661c82"></script>
 </body>
 </html>
