@@ -451,7 +451,10 @@ const TRIP_ONLINE=/mercado ?livre|amazon|shopee|aliexpress|shein|magalu|temu/i; 
 // (que cai na fatura do período da viagem) fica de fora. A "data da compra" é a da primeira vez que aquela
 // compra (mesma loja e mesmo valor por mês, no mesmo cartão) aparece.
 const PARC_N=/parcela\s*0*(\d+)\s*de|\((\d+)\/\d+\)/i;
-const chaveCompra=t=>t.acct+'|'+(t.desc||'').replace(/\(?\s*parcela.*$/i,'').normalize('NFD').toLowerCase().replace(/[^a-z]/g,'').slice(0,12);
+// loja: o nome do estabelecimento, sem a cidade e o país que a Pluggy põe depois de vários espaços
+// ("DECOLAR      BARUERI   BRA" e "DECOLAR (Parcela 04 de 12)" são a mesma loja)
+const lojaChave=d=>(d||'').replace(/\(?\s*parcela.*$/i,'').replace(/\s*\(\d+\/\d+\).*$/,'').split(/\s{2,}/)[0].normalize('NFD').toLowerCase().replace(/[^a-z]/g,'').slice(0,10);
+const chaveCompra=t=>t.acct+'|'+lojaChave(t.desc);
 function comprasCartao(){
   // Só é tratado como parcelamento o que tem "Parcela n de m" (e a linha sem rótulo de mesma loja e valor que
   // acompanha essa série, como uma 1ª parcela que veio sem). Valor repetido sozinho (ex.: Uber) não é parcela.
@@ -477,6 +480,56 @@ function parcelasDaCompra(t){
   const L=state.txs.filter(x=>x.acct===t.acct&&x.amount<0&&chaveCompra(x)===k&&mesmoValor(x,t)&&(()=>{const q=parcInfo(x);return !q||!p||q.de===p.de;})());
   if(!L.some(x=>parcInfo(x)))return [t]; // sem "Parcela n de m": compra única
   return L.length?L:[t];
+}
+// A mesma parcela lida duas vezes — a previsão que o computador faz para a fatura aberta e a parcela de verdade que a
+// Pluggy manda ao celular, ou o mesmo lançamento com dois códigos — fica uma só, com as suas marcações.
+// A escolha é sempre a mesma nos dois aparelhos: a de verdade antes da prevista, depois a de data mais antiga.
+const PREVISTA=/p\d+:\d{4}-\d{2}-\d{2}:/;
+function tirarRepetidas(){
+  const G={};
+  for(const t of state.txs){
+    if(!(t.amount<0)||acctById(t.acct).kind!=='card')continue;
+    const p=t.inst&&t.inst.n?{n:t.inst.n,de:t.inst.t}:parcInfo(t);if(!p)continue;
+    const k=t.acct+'|'+t.month+'|'+p.n+'|'+p.de+'|'+lojaChave(t.desc);(G[k]=G[k]||[]).push(t);
+  }
+  const tirar=new Set();
+  for(const arr of Object.values(G)){
+    if(arr.length<2)continue;
+    arr.sort((a,b)=>(PREVISTA.test(a.id)-PREVISTA.test(b.id))||a.date.localeCompare(b.date)||(a.id<b.id?-1:a.id>b.id?1:0));
+    const fic=[];
+    for(const x of arr){
+      // duas de verdade só são a mesma se as datas forem próximas (até 3 dias); a prevista vale contra qualquer uma
+      const f=fic.find(f=>mesmoValor(f,x)&&(PREVISTA.test(x.id)||Math.abs(new Date(f.date)-new Date(x.date))<=3*864e5));
+      if(!f){fic.push(x);continue;}
+      juntaMarcas(f,x);tirar.add(x);
+    }
+  }
+  // a previsão de uma parcela num mês em que o banco já mandou uma parcela de verdade da mesma compra também sai
+  // (o computador põe a próxima parcela na fatura aberta, que pode não ser o mês certo)
+  const reais={};
+  for(const t of state.txs){if(tirar.has(t)||PREVISTA.test(t.id)||!(t.amount<0)||!t.inst)continue;const k=t.acct+'|'+t.month+'|'+t.inst.t+'|'+lojaChave(t.desc);(reais[k]=reais[k]||[]).push(t);}
+  for(const t of state.txs){
+    if(tirar.has(t)||!PREVISTA.test(t.id)||!t.inst)continue;
+    const f=(reais[t.acct+'|'+t.month+'|'+t.inst.t+'|'+lojaChave(t.desc)]||[]).find(r=>mesmoValor(r,t));
+    if(f){juntaMarcas(f,t);tirar.add(t);}
+  }
+  if(tirar.size)state.txs=state.txs.filter(t=>!tirar.has(t));
+  return tirar.size;
+}
+// o que você decidiu num lançamento que vai sair passa para o que fica
+function juntaMarcas(f,x){
+  if(x.tripManual&&!f.tripManual){
+    if(x.trip){if(f.cat!=='viagem'&&!f.catOrig)f.catOrig=f.cat;f.cat='viagem';f.trip=x.trip;}
+    else if(f.trip){if(f.catOrig){f.cat=f.catOrig;delete f.catOrig;}delete f.trip;}
+    f.tripManual=true;f.locked=true;
+  }
+  if(x.userSet&&!f.userSet){ // a categoria que você escolheu (numa viagem, ela fica guardada para quando sair dela)
+    const c=x.trip?x.catOrig:x.cat;
+    if(c&&c!=='viagem'){if(f.trip)f.catOrig=c;else f.cat=c;}
+    f.userSet=true;f.locked=true;
+  }
+  if(x.reemb&&!f.reemb)f.reemb=x.reemb;
+  if(x.descManual&&!f.descManual){f.desc=x.desc;f.descManual=true;}
 }
 function colocarNaViagem(t,nome){
   const L=parcelasDaCompra(t);
@@ -558,7 +611,13 @@ function reembolsosPossiveis(x){
 }
 function applyTrips(){
   const trips=state.settings.trips||[];let n=0;const compra=comprasCartao();
+  const decididas=new Set(state.txs.filter(x=>x.tripManual&&x.amount<0&&parcInfo(x)).map(chaveCompra));
   for(const t of state.txs){
+    // parcela nova de uma compra que você já pôs (ou tirou) de uma viagem segue a mesma decisão
+    if(!t.tripManual&&t.amount<0&&decididas.has(chaveCompra(t))&&acctById(t.acct).kind==='card'&&parcInfo(t)){
+      const irma=parcelasDaCompra(t).find(x=>x!==t&&x.tripManual);
+      if(irma){juntaMarcas(t,irma);if(irma.trip)n++;continue;}
+    }
     // no cartão vale a data da COMPRA: se ela foi feita na viagem, as parcelas seguintes entram junto,
     // mesmo quando o banco põe nelas a data do mês da fatura; parcelas de compra antiga ficam de fora
     let dia=t.date;
@@ -723,7 +782,7 @@ function saldosHTML(){
 }
 function viewMonth(){
   const months=allMonths(); if(!months.length)return emptyState();
-  if(!ui.month||!months.includes(ui.month))ui.month=months[months.length-1];
+  if(!ui.month||!months.includes(ui.month)){const cur=curMonth(),ate=months.filter(x=>x<=cur);ui.month=ate.length?ate[ate.length-1]:months[months.length-1];} // abre no mês atual (a fatura do mês que vem não puxa para janeiro)
   const m=ui.month,s=summ(m),i=months.indexOf(m);
   const prev=months.slice(Math.max(0,i-3),i);
   const avg={};prev.forEach(pm=>{for(const[c,v]of Object.entries(summ(pm).byCat))avg[c]=(avg[c]||0)+v/prev.length;});
@@ -899,12 +958,15 @@ bind.ano=()=>{
 function monthsDiff(a,b){return (+b.slice(0,4)-+a.slice(0,4))*12+(+b.slice(5,7)-+a.slice(5,7));}
 function installmentGroups(){
   const G={};
-  for(const t of state.txs){if(!t.inst||t.amount>=0)continue;const k=t.acct+'|'+t.date+'|'+t.inst.t;(G[k]||(G[k]=[])).push(t);}
+  // a Pluggy às vezes data cada parcela num dia diferente: a compra é reconhecida pela loja, pelo mês da 1ª parcela,
+  // pelo número de parcelas e pelo valor
+  for(const t of state.txs){if(!t.inst||t.amount>=0)continue;const k=t.acct+'|'+addMonth(t.month,-(t.inst.n-1))+'|'+t.inst.t+'|'+lojaChave(t.desc);(G[k]||(G[k]=[])).push(t);}
   const out=[];
   for(const arr of Object.values(G)){
     const cl=[];arr.forEach(t=>{let c=cl.find(c=>Math.abs(c[0].amount-t.amount)<1.5);if(!c)cl.push(c=[]);c.push(t);});
     cl.forEach(c=>{c.sort((a,b)=>b.inst.n-a.inst.n||b.month.localeCompare(a.month));const L=c[0];const start=addMonth(L.month,-(L.inst.n-1));
-      out.push({desc:L.desc.replace(/\s*\(?parcela.*$/i,'').replace(/\s*\(\d+\/\d+\)\s*$/,'').trim(),acct:L.acct,cat:L.cat,start,end:addMonth(start,L.inst.t-1),t:L.inst.t,val:-L.amount,date:L.date});});
+      const D=c.reduce((a,t)=>t.date<a.date?t:a,c[0]); // nome e data da compra: os da linha mais antiga (o nome limpo do extrato)
+      out.push({desc:D.desc.replace(/\s*\(?parcela.*$/i,'').replace(/\s*\(\d+\/\d+\)\s*$/,'').split(/\s{2,}/)[0].trim(),acct:L.acct,cat:L.cat,start,end:addMonth(start,L.inst.t-1),t:L.inst.t,val:-L.amount,date:D.date});});
   }
   return out;
 }
@@ -1347,9 +1409,11 @@ function sincAplica(M,mud){
     for(const id of mud){const e=M[id];
       if(id.startsWith('k:')){const k=id.slice(2);if(e)state[k]=e.v;else if(!['rules','categories','accounts'].includes(k))delete state[k];if(k==='rules'||k==='categories')regras=true;}
       else if(id.startsWith('s:')){const k=id.slice(2);if(e)state.settings[k]=e.v;else delete state.settings[k];}}
+    var tirou=tirarRepetidas();
     if(regras)reapplyRules();else applyTrips();
     save();
   }finally{sincAplicando=false;}
+  if(tirou)sincAgendar(); // as repetidas que saíram aqui saem também do outro aparelho
   const y=window.scrollY;render();window.scrollTo(0,y);
   return mud.length;
 }
@@ -1871,12 +1935,13 @@ function mergeExtratos(){
   for(const t of state.txs){const d=descById[t.id];if(d&&t.desc!==d&&!t.descManual)t.desc=d;}
   const byId={};D.txs.forEach(x=>{if(x.cat)byId[x.id]=x.cat;});
   for(const t of state.txs){const c=byId[t.id];if(!c||t.userSet||t.tripManual)continue;if(t.trip){if(t.catOrig!==c)t.catOrig=c;}else if(t.cat!==c){t.cat=c;t.locked=true;}}
-  const ids=new Set(state.txs.map(t=>t.id));let n=0;
+  const ids=new Set(state.txs.map(t=>t.id));let n=0;const novos=[];
   for(const x of D.txs){
     if(ids.has(x.id))continue; // o que já existe fica como está (inclui o que você reclassificou)
     const t={...x}; if(t.cat)t.locked=true; else {t.cat=categorize(t);t.locked=false;}
-    state.txs.push(t);ids.add(t.id);n++;
+    state.txs.push(t);ids.add(t.id);novos.push(t);
   }
+  {const rep=tirarRepetidas();if(rep){const fica=new Set(state.txs);n=novos.filter(t=>fica.has(t)).length;}else n=novos.length;}
   // cópias vindas da importação manual (aba Importar) que repetem um lançamento lido da pasta: fica só o do leitor
   {const doLeitor=new Set(D.txs.map(x=>x.id)),porChave={};
    state.txs.forEach(t=>{if(doLeitor.has(t.id)){const k=t.acct+'|'+t.date+'|'+(+t.amount).toFixed(2);(porChave[k]||(porChave[k]=[])).push(t);}});
