@@ -204,8 +204,11 @@ th.sortable{cursor:pointer;user-select:none;white-space:nowrap}th.sortable:hover
 .tv-lin .d{flex:1;min-width:0;overflow-wrap:anywhere}.tv-lin .s{font-size:12px;color:#9a8aa5}
 .tv-lin.fut{opacity:.75}.tv-lin.fut b,.tv-lin.re b{font-style:italic}
 .tv-x{padding:3px 9px!important;color:#b0648a}
+.tvBtn{border:1.5px solid #f3dfea;background:#fff;color:#9a7aa5;border-radius:99px;font:inherit;font-size:12px;font-weight:700;padding:2px 8px;cursor:pointer;white-space:nowrap}
+.tvBtn.on{background:#eef6ff;border-color:#bcd6ff;color:#3a6fc4}
+.gl small .tvBtn{font-size:11px;padding:0 6px;margin-right:2px}
 </style>
-<link rel="stylesheet" href="celular.css?v=7b52b22c">
+<link rel="stylesheet" href="celular.css?v=1b0e7f93">
 </head>
 <body>
 <aside class="side">
@@ -227,7 +230,7 @@ th.sortable{cursor:pointer;user-select:none;white-space:nowrap}th.sortable:hover
 <main id="app"></main>
 <div id="modal"><div class="box" id="modalBox"></div></div>
 <div id="toast"></div>
-<script src="leitor.js?v=7b52b22c"></script>
+<script src="leitor.js?v=1b0e7f93"></script>
 <script>
 'use strict';
 // ====================== Configuração padrão ======================
@@ -481,6 +484,24 @@ function escolherViagem(t){
   else if(!confirm('Colocar este gasto'+extra+' na viagem "'+T[0].name+'"?'))return false;
   const n=colocarNaViagem(t,T[i].name);
   toast((n>1?n+' parcelas colocadas':'Gasto colocado')+' em '+T[i].name+' ✈️');return true;
+}
+// janelinha "de qual viagem é?" (botão ✈️ nos lançamentos e nas parcelas). Compra parcelada vai com todas as parcelas.
+function pedirViagem(t){
+  const T=(state.settings.trips||[]).slice().sort((a,b)=>b.from.localeCompare(a.from));
+  if(!T.length){toast('Cadastre a viagem primeiro na aba Viagens ✈️');return;}
+  const L=parcelasDaCompra(t),dm=d=>d.split('-').reverse().join('/');
+  const fim=msg=>{applyTrips();save();modal('');const y=window.scrollY;render();window.scrollTo(0,y);toast(msg);};
+  modal(`<h2 style="margin-top:0;font-size:16px">✈️ De qual viagem é?</h2>
+   <p class="muted" style="margin:0 0 12px;font-size:13px">${esc(t.desc)} · ${fmt(-t.amount)}${L.length>1?'<br>as '+L.length+' parcelas desta compra vão juntas':''}</p>
+   <div class="grid" style="gap:8px">${T.map((x,i)=>`<button class="tvEsc${t.trip===x.name?' primary':''}" data-i="${i}" style="text-align:left;justify-content:flex-start">✈️ ${esc(x.name)} <span style="font-size:12px;opacity:.7">${dm(x.from)} a ${dm(x.to)}</span></button>`).join('')}</div>
+   <div class="row" style="margin-top:14px;justify-content:flex-end">${t.trip?`<button class="danger" id="tvTirar">Tirar de ${esc(t.trip)}</button>`:''}<button onclick="modal('')">Cancelar</button></div>`);
+  document.querySelectorAll('.tvEsc').forEach(b=>b.onclick=()=>{const x=T[+b.dataset.i],n=colocarNaViagem(t,x.name);fim((n>1?n+' parcelas colocadas':'Colocado')+' em '+x.name+' ✈️');});
+  const tb=document.getElementById('tvTirar');if(tb)tb.onclick=()=>{const n=tirarDaViagem(t);fim((n>1?n+' parcelas tiradas':'Tirado')+' da viagem');};
+}
+// um lançamento de uma compra parcelada da aba Parcelas
+function txDaParcela(x){
+  const k=chaveCompra({acct:x.acct,desc:x.desc});
+  return state.txs.find(t=>t.acct===x.acct&&t.amount<0&&chaveCompra(t)===k&&Math.abs(-t.amount-x.val)<=Math.max(1,x.val*0.02))||null;
 }
 // Custo da viagem: gastos marcados + parcelas que ainda não apareceram (pelo "Parcela n de m") − reembolsos.
 function custoViagem(x){
@@ -762,7 +783,7 @@ function viewTx(){
   <div class="card"><table class="tx"><tr><th>Data</th><th>Mês</th><th>Conta</th><th>Descrição</th><th>Categoria</th><th class="num">Valor</th><th></th></tr>
   ${shown.map(t=>`<tr data-id="${esc(t.id)}"><td>${t.date.slice(8,10)}/${t.date.slice(5,7)}/${t.date.slice(2,4)}</td><td class="muted">${ml(t.month)}</td><td class="muted" style="font-size:12.5px">${esc(acctById(t.acct).name)}</td>
     <td class="desc">${esc(t.desc)}${t.inst?`<span class="tag">parcela ${t.inst.n}/${t.inst.t}</span>`:''}${t.trip?`<span class="tag" style="background:#e7f3ff;color:#3f7fd6">✈️ ${esc(t.trip)}</span>`:''}${t.locked?'':'<span class="tag" title="categoria automática">auto</span>'}</td>
-    <td><select class="cSel">${catOptions(t.cat)}</select></td><td class="num ${t.amount<0?'neg':'pos'}">${fmt(t.amount)}</td><td><button class="small del" title="Apagar">✕</button></td></tr>`).join('')}
+    <td><select class="cSel">${catOptions(t.cat)}</select></td><td class="num ${t.amount<0?'neg':'pos'}">${fmt(t.amount)}</td><td style="white-space:nowrap">${t.amount<0?`<button class="small tvBtn${t.trip?' on':''}" title="${t.trip?'trocar ou tirar da viagem':'ligar a uma viagem'}">✈️</button>`:''}<button class="small del" title="Apagar">✕</button></td></tr>`).join('')}
   </table>${list.length>shown.length?`<p class="muted">Mostrando 400 de ${list.length}. Use os filtros para refinar.</p>`:''}</div>`;
 }
 bind.lanc=()=>{
@@ -775,7 +796,8 @@ bind.lanc=()=>{
   $('addTx').onclick=manualTx;
   document.querySelectorAll('tr[data-id]').forEach(tr=>{
     const t=state.txs.find(x=>x.id===tr.dataset.id);
-    tr.querySelector('.cSel').onchange=e=>{t.cat=e.target.value;t.locked=true;t.userSet=true;if(t.trip){t.tripManual=true;delete t.trip;delete t.catOrig;}if(t.cat==='viagem')escolherViagem(t);save();suggestRule(t);};
+    tr.querySelector('.cSel').onchange=e=>{t.cat=e.target.value;t.locked=true;t.userSet=true;if(t.trip){t.tripManual=true;delete t.trip;delete t.catOrig;}save();if(t.cat==='viagem'){pedirViagem(t);return;}suggestRule(t);};
+    {const b=tr.querySelector('.tvBtn');if(b)b.onclick=()=>pedirViagem(t);}
     tr.querySelector('.del').onclick=()=>{state.txs=state.txs.filter(x=>x!==t);save();render();};
   });
 };
@@ -894,7 +916,8 @@ function viewInstallments(){
   list.forEach((x,r)=>{
     const a=ms.indexOf(x.start),b=ms.indexOf(x.end),c=catById(x.cat).color,pago=Math.max(0,Math.min(x.t,monthsDiff(x.start,cur)));
     const frac=pago/x.t*100;
-    g+=`<div class="gl" style="grid-row:${r+2};grid-column:1" title="${esc(x.desc)}">${ico(x.cat)} ${esc(x.desc)}<small>${esc(acctById(x.acct).name)} · ${fmt(x.val)} × ${x.t}</small></div>
+    const tx=txDaParcela(x);
+    g+=`<div class="gl" style="grid-row:${r+2};grid-column:1" title="${esc(x.desc)}">${ico(x.cat)} ${esc(x.desc)}<small>${tx?`<button class="tvBtn tvP${tx.trip?' on':''}" data-id="${esc(tx.id)}" title="ligar a uma viagem">✈️${tx.trip?' '+esc(tx.trip):''}</button> `:''}${esc(acctById(x.acct).name)} · ${fmt(x.val)} × ${x.t}</small></div>
       <div class="gb" style="grid-row:${r+2};grid-column:${a+2}/${b+3};background:linear-gradient(90deg,${c}55 0,${c}55 ${frac}%,${c} ${frac}%,${c} 100%);animation-delay:${r*35}ms" title="${esc(x.desc)}: ${fmt(x.val)} por mês, de ${mlLong(x.start)} a ${mlLong(x.end)} (${pago} de ${x.t} já faturadas)">${fmt0(x.val)}/mês · ${Math.min(pago,x.t)}/${x.t}</div>`;
   });
   const tots=ms.map(m=>list.filter(x=>x.start<=m&&x.end>=m).reduce((a,x)=>a+x.val,0)),tmx=Math.max(1,...tots);
@@ -906,7 +929,8 @@ function viewInstallments(){
   h+=`<div class="card"><h2>Quanto já está comprometido nos próximos meses</h2><p class="hint">Só com as parcelas que já existem (sem compras novas)</p>${barChart(prox,[{name:'Parcelas',color:'#b49bff'}],{h:200,labels:true})}</div>`;
   return h;
 }
-bind.parcelas=()=>{const c=document.getElementById('instAll');if(c)c.onchange=()=>{ui.instAll=c.checked;render();};};
+bind.parcelas=()=>{const c=document.getElementById('instAll');if(c)c.onchange=()=>{ui.instAll=c.checked;render();};
+  document.querySelectorAll('.tvP').forEach(b=>b.onclick=e=>{e.stopPropagation();const t=state.txs.find(x=>x.id===b.dataset.id);if(t)pedirViagem(t);});};
 
 // ====================== Tendências e sugestões (automáticas) ======================
 function firstFull(){if(state.settings.salaryNext===false)return '';return allMonths().find(m=>(summ(m).byCat.salario||0)>0)||'';}
@@ -1201,7 +1225,7 @@ function viewTrips(){
   const trips=(state.settings.trips||[]).slice().sort((a,b)=>b.from.localeCompare(a.from));
   let h=`<div class="card"><h2>➕ Nova viagem</h2><p class="hint">Informe o destino e as datas. Todo gasto feito nesse período (cartão, débito ou PIX) passa para <b>Viagens</b> automaticamente, inclusive os que entrarem depois pela pasta Extratos. Pode cadastrar viagens <b>futuras</b> também: quando os extratos chegarem, os gastos já entram na viagem certa.</p>
    <div class="row"><input id="tripName" placeholder="Destino (ex.: Recife)" style="width:200px"><label>de <input type="date" id="tripFrom"></label><label>até <input type="date" id="tripTo"></label><button class="primary" id="tripAdd">Adicionar viagem</button></div>
-   <p class="muted" style="font-size:12px;margin:10px 0 0">Ficam de fora, mesmo dentro das datas: contas fixas (moradia, contas da casa, faxina, assinaturas, tarifas) , compras online (Mercado Livre, Amazon, Shopee…) e parcelas de compras feitas antes da viagem (ex.: a 4ª parcela de algo antigo que caiu na fatura). Compra parcelada feita na viagem conta pelo valor inteiro. Para tirar um gasto, use o ✕ na lista da viagem; para incluir algo comprado antes (hotel, passagem), aceite a sugestão ou mude a categoria do lançamento para <b>Viagens</b>.</p></div>`;
+   <p class="muted" style="font-size:12px;margin:10px 0 0">Ficam de fora, mesmo dentro das datas: contas fixas (moradia, contas da casa, faxina, assinaturas, tarifas) , compras online (Mercado Livre, Amazon, Shopee…) e parcelas de compras feitas antes da viagem (ex.: a 4ª parcela de algo antigo que caiu na fatura). Compra parcelada feita na viagem conta pelo valor inteiro. Para tirar um gasto, use o ✕ na lista da viagem; para incluir algo comprado antes (hotel, passagem), aceite a sugestão ou toque no ✈️ do lançamento (em Lançamentos ou Parcelas).</p></div>`;
   if(!trips.length)return h+`<div class="card empty">${pig(5)}<h2>Nenhuma viagem cadastrada ainda</h2><p class="muted">Cadastre a próxima e o porquinho cuida do resto.</p></div>`;
   const C=new Map(trips.map(x=>[x,custoViagem(x)])),totAll=[...C.values()].reduce((a,c)=>a+c.total,0);
   h+=`<div class="grid g4" style="margin-bottom:18px">
@@ -1980,6 +2004,6 @@ window.addEventListener('hashchange',()=>{const t=location.hash.slice(1);if(t&&t
 render();
 if(sincLigado())setTimeout(()=>sincAlteracoes(true),1200);
 </script>
-<script src="celular.js?v=7b52b22c"></script>
+<script src="celular.js?v=1b0e7f93"></script>
 </body>
 </html>

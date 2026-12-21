@@ -331,11 +331,6 @@ function listaMeses(itens, cor) { // [{m, v}] → linhas mês | barra | valor
   const mx = Math.max(1, ...itens.map(x => x.v));
   return `<div class="mp-lista">${itens.map(x => `<div class="mp-lin"><div class="mp-m">${ml(x.m)}</div><div class="mp-bs"><i style="width:${Math.max(x.v ? 2 : 0, x.v / mx * 100)}%;background:${cor}"></i></div><div class="mp-v">${x.v ? fmtK(x.v) : '—'}</div></div>`).join('')}</div>`;
 }
-// acha um lançamento de uma compra parcelada (para ligar a compra inteira a uma viagem)
-function txDaParcela(x) {
-  const k = chaveCompra({ acct: x.acct, desc: x.desc });
-  return state.txs.find(t => t.acct === x.acct && t.amount < 0 && chaveCompra(t) === k && Math.abs(-t.amount - x.val) <= Math.max(1, x.val * 0.02)) || null;
-}
 const viewParcOrig = viewInstallments;
 viewInstallments = function () {
   const h = viewParcOrig(); if (!CEL()) return h;
@@ -359,11 +354,7 @@ viewInstallments = function () {
 const bindParcOrig = bind.parcelas;
 bind.parcelas = function () { if (bindParcOrig) bindParcOrig.apply(this, arguments); const b = document.getElementById('mpTodasParc'); if (b) b.onclick = () => { todasParc = !todasParc; render(); };
   document.querySelectorAll('.mp-viag').forEach(v => v.onclick = () => {
-    const t = state.txs.find(x => x.id === v.dataset.id); if (!t) return;
-    if (t.trip && t.tripManual && confirm('Tirar esta compra da viagem "' + t.trip + '"?')) {
-      tirarDaViagem(t); save(); render(); toast('Compra tirada da viagem'); return;
-    }
-    if (escolherViagem(t)) { save(); render(); }
+    const t = state.txs.find(x => x.id === v.dataset.id); if (t) pedirViagem(t);
   }); };
 const viewAnoOrig = viewYear;
 viewYear = function () {
