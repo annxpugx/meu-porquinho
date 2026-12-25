@@ -21,11 +21,16 @@ function desconectar() { jset(K.chave, null); }
 const espera = ms => new Promise(ok => setTimeout(ok, ms));
 async function req(caminho, chave, corpo) {
   for (let tentativa = 0; ; tentativa++) {
-    const r = await fetch(caminho.startsWith('http') ? caminho : API + caminho, {
+    const corta = new AbortController(), relogio = setTimeout(() => corta.abort(), 40000); // sem resposta: desiste em vez de ficar preso
+    let r, txt;
+    try { r = await fetch(caminho.startsWith('http') ? caminho : API + caminho, { signal: corta.signal,
       method: corpo ? 'POST' : 'GET', headers: Object.assign({ Accept: 'application/json' }, corpo ? { 'Content-Type': 'application/json' } : {}, chave ? { 'X-API-KEY': chave } : {}),
       body: corpo ? JSON.stringify(corpo) : undefined });
+      txt = await r.text(); }
+    catch (e) { throw new Error(corta.signal.aborted ? 'a Pluggy demorou demais para responder' : 'não consegui falar com a Pluggy (confira a internet)'); }
+    finally { clearTimeout(relogio); }
     if (r.status === 429 && tentativa < 2) { await espera(3000 * (tentativa + 1)); continue; }
-    const txt = await r.text(); let j = {}; try { j = JSON.parse(txt || '{}'); } catch (e) {}
+    let j = {}; try { j = JSON.parse(txt || '{}'); } catch (e) {}
     if (!r.ok) { const e = new Error((j && j.message) || ('erro da Pluggy (' + r.status + ')')); e.codigo = r.status; throw e; }
     return j;
   }
@@ -99,7 +104,27 @@ async function baixar(progresso) {
     fonte: 'api', itens };
 }
 
+// Uma conexão que falhou não pode parecer um banco vazio: o leitor tiraria os lançamentos dela daqui e, pelo GitHub,
+// do computador. Ela continua com a última leitura boa; se não houver nenhuma, nada é alterado.
+function protegeFalhas(dados, anterior) {
+  const nome = it => it.conector || 'conexão ' + it.id.slice(0, 8), avisos = [];
+  const falhas = dados.itens.filter(it => it.falha);
+  if (falhas.length && falhas.length === dados.itens.length) throw new Error(falhas.map(it => nome(it) + ': ' + it.falha).join(' · '));
+  dados.itens = dados.itens.map(it => {
+    if (!it.falha) {
+      if (it.erro || it.status === 'LOGIN_ERROR') avisos.push(nome(it) + ': a conexão precisa ser renovada no Meu Pluggy');
+      return it;
+    }
+    const ant = ((anterior || {}).itens || []).find(x => x.id === it.id && (x.contas || []).length);
+    if (!ant) throw new Error(nome(it) + ': ' + it.falha + '. Nada foi alterado.');
+    avisos.push(nome(ant) + ': ' + it.falha);
+    return Object.assign({}, ant, { falha: it.falha });
+  });
+  return avisos;
+}
+
 // ---------------------------------------------------------------- sincronização
+const SEM_CHAVE = 'Este celular ainda não busca dados na Pluggy: faltam o Client ID, o Client Secret ou os IDs das conexões. O login feito no computador não vale aqui.';
 const P = { rodando: false, msg: '', erro: '', info: jget(K.info) || {} };
 function mostra() { if (ui.tab === 'importar') render(); const b = document.getElementById('mpSync'); if (b) b.textContent = P.rodando ? '⏳ Sincronizando…' : '🔄 Sincronizar'; }
 async function sincronizar() {
@@ -109,12 +134,13 @@ async function sincronizar() {
   P.rodando = true; P.erro = ''; P.msg = 'começando…'; mostra();
   try {
     const dados = await baixar(m => { P.msg = m; const el = document.getElementById('mpMsg'); if (el) el.textContent = m; });
+    const avisos = protegeFalhas(dados, await kvGet('ultimaSinc'));
     P.msg = 'organizando os lançamentos…'; mostra();
     const hist = LeitorPluggy.acumular(await kvGet('historico') || { contas: {} }, dados);
     await kvSet('historico', hist); await kvSet('ultimaSinc', dados);
     await aplicar(dados, hist);
     P.info.sincronizadoEm = new Date().toISOString(); jset(K.info, P.info);
-    P.msg = ''; toast('Sincronizado 🐷');
+    P.msg = ''; P.erro = avisos.join(' · '); if (!P.erro) toast('Sincronizado 🐷');
     if (typeof sincAlteracoes === 'function') await sincAlteracoes(true); // envia ao GitHub o que chegou da Pluggy
   } catch (e) {
     P.erro = e.message || String(e); P.msg = '';
@@ -177,6 +203,8 @@ window.pluggyCard = function () {
     ${P.rodando ? `<div class="alert info">⏳ <span id="mpMsg">${esc(P.msg)}</span></div>` : ''}
     ${con ? `<div class="row" style="gap:8px;flex-wrap:wrap"><button class="primary" id="mpSyncBtn" ${P.rodando ? 'disabled' : ''}>🔄 Sincronizar agora</button></div>` : ''}
     <details ${con ? '' : 'open'} style="margin-top:12px"><summary><b>Chave da Pluggy</b></summary>
+      <ol class="hint" style="margin:6px 0 0 18px;padding:0"><li>No <b>meu.pluggy.ai</b>, em <b>Acesso à API</b>, crie um acesso e copie o <b>Client ID</b> e o <b>Client Secret</b>.</li>
+      <li>Em <b>Conexões na API</b>, copie o <b>ID</b> de cada banco.</li></ol>
       <div style="display:grid;gap:8px;margin-top:8px">
         <label>Client ID<br><input id="mpCid" autocomplete="off" autocapitalize="off" spellcheck="false" style="width:100%" value="${esc(c.clientId || '')}"></label>
         <label>Client Secret<br><input id="mpSec" type="password" autocomplete="off" style="width:100%" placeholder="${c.clientSecret ? '•••••• (guardado; deixe vazio para manter)' : ''}"></label>
@@ -390,16 +418,23 @@ let swReg = null, recarregando = false;
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').then(r => { swReg = r; }).catch(() => {});
   const tinha = !!navigator.serviceWorker.controller;
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (tinha && !recarregando) { recarregando = true; location.reload(); } });
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (tinha && !recarregando) { recarregando = true;
+    const vai = () => (P.rodando ? setTimeout(vai, 500) : location.reload()); vai(); } }); // versão nova: não corta uma sincronização no meio
 }
 // arrastar para baixo (e o botão 🔄): traz o que mudou no computador (GitHub), busca dados novos na Pluggy e envia tudo
 async function sincronizarTudo() {
   const git = typeof sincLigado === 'function' && sincLigado();
   if (!git && !conectado()) { sincronizar(); return; }
   P.rodando = true; mostra();
-  try { if (git) await sincAlteracoes(true); } finally { P.rodando = false; }
-  if (conectado()) await sincronizar(); else mostra();
-  if (git) { const I = sincInfo(); toast(I.erro ? '⚠️ ' + I.erro : 'Tudo em dia 🐷'); }
+  // o GitHub sem resposta não impede a Pluggy
+  try { if (git) await Promise.race([sincAlteracoes(true), espera(45000)]); } finally { P.rodando = false; }
+  const temPluggy = conectado();
+  if (temPluggy) await sincronizar(); else { P.erro = SEM_CHAVE; mostra(); }
+  if (temPluggy && P.erro) { aviso(P.erro); toast('⚠️ A Pluggy não sincronizou: veja o motivo na aba Bancos'); return; }
+  const erroGit = git ? sincInfo().erro : '';
+  if (erroGit) toast('⚠️ GitHub: ' + erroGit);
+  else if (!temPluggy) toast('⚠️ Só o GitHub sincronizou: falta a chave da Pluggy (aba Bancos)');
+  else if (git) toast('Tudo em dia 🐷');
 }
 async function atualizarTudo() {
   try { if (swReg) await swReg.update(); } catch (e) {}
