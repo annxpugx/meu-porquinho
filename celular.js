@@ -392,7 +392,7 @@ viewYear = function () {
   const i = h.indexOf('<div class="card"><h2>Mês a mês</h2>'), j = h.indexOf('<div class="card"><h2>Mapa de calor'); if (i < 0) return h;
   const cur = curMonth(), ms = allMonths().filter(m => m <= cur).slice(-12).reverse();
   const mx = Math.max(1, ...ms.map(m => Math.max(summ(m).inc, summ(m).exp)));
-  const linhas = ms.map(m => { const s = summ(m), sob = s.inc - s.exp - s.inv;
+  const linhas = ms.map(m => { const s = summ(m), sob = s.inc - s.exp;
     return `<div class="mp-lin ym" data-m="${m}"><div class="mp-m">${ml(m)}${m === cur ? '*' : ''}</div>
       <div class="mp-bs duas"><i style="width:${s.inc / mx * 100}%;background:#8ab4ff"></i><i style="width:${s.exp / mx * 100}%;background:#ff8fab"></i></div>
       <div class="mp-v ${sob < 0 ? 'neg' : 'pos'}">${sob >= 0 ? '+' : ''}${fmtK(sob)}</div></div>`; }).join('');
