@@ -1,5 +1,5 @@
-/* Telas do celular que respondem perguntas em vez de mostrar tabelas:
-   Início (como estou?), Gastos (para onde foi?), Futuro (e depois?) e Mais (todo o resto).
+/* Telas do celular para acompanhar gastos e tendências:
+   Início (o que cresce e o que diminui), Gastos (cada mês), Lançamentos e Mais (todo o resto, com o Futuro).
    Investir não é gastar: em todas as contas daqui, sobra = renda − gastos. */
 (function () {
 'use strict';
@@ -33,13 +33,29 @@ function lojas(txs) {
   return Object.values(g).sort((a, b) => b.v - a.v);
 }
 const txsCat = (m, c) => summ(m).txs.filter(t => t.cat === c);
-// o que saiu do normal no mês, da maior diferença para a menor
-function foraDoNormal(m) {
-  const N = normal(m); if (!N) return [];
-  const s = summ(m);
-  return cats('expense').filter(c => c.id !== 'aclass').map(c => {
-    const v = gasto(s, c.id), oc = OCASIAO.includes(c.id), base = oc ? 0 : N.cat(c.id); return { c, v, base, d: v - base, oc };
-  }).filter(x => x.d > Math.max(80, x.base * 0.2)).sort((a, b) => b.d - a.d);
+// Tendência: média dos 3 últimos meses completos contra a dos 3 anteriores. Só é "crescendo" ou "diminuindo" quando
+// a mudança continua de pé sem o mês mais alto; um mês fora da curva sozinho é pico, não tendência.
+function tendencias() {
+  const { R, P } = periodos(); if (R.length < 3 || P.length < 2) return null;
+  const compara = f => {
+    const a = R.map(f), b = P.map(f), r = media(a), p = media(b), d = r - p, semMaior = l => (l.reduce((x, y) => x + y, 0) - Math.max(...l)) / (l.length - 1);
+    let tipo = 'igual', pico = '';
+    if (Math.abs(d) > Math.max(40, p * 0.1)) {
+      const firme = (d > 0 ? semMaior(a) - p : semMaior(b) - r) > Math.max(20, p * 0.05);
+      if (firme) tipo = d > 0 ? 'sobe' : 'desce';
+      else { tipo = 'pico'; const ms = d > 0 ? R : P, l = d > 0 ? a : b; pico = ms[l.indexOf(Math.max(...l))]; }
+    }
+    return { r, p, d, tipo, pico };
+  };
+  const cs = cats('expense').filter(c => !OCASIAO.includes(c.id) && c.id !== 'aclass').map(c => Object.assign({ c }, compara(m => gasto(summ(m), c.id)))).filter(x => x.r > 0.5 || x.p > 0.5);
+  const de = t => cs.filter(x => x.tipo === t).sort((a, b) => Math.abs(b.d) - Math.abs(a.d));
+  return { R, P, geral: compara(m => rotina(summ(m))), ocasiao: compara(m => summ(m).exp - rotina(summ(m))), sobe: de('sobe'), desce: de('desce'), pico: de('pico'), igual: cs.filter(x => x.tipo === 'igual').sort((a, b) => b.r - a.r) };
+}
+// dentro da categoria, quais lojas mudaram (média por mês)
+function lojasMudaram(id, T) {
+  const g = {}, junta = (ms, k) => ms.forEach(m => txsCat(m, id).forEach(t => { const q = descKey(t.desc), x = g[q] || (g[q] = { nome: loja(t.desc), r: 0, p: 0 }); x[k] -= t.amount / ms.length; }));
+  junta(T.P, 'p'); junta(T.R, 'r');
+  return Object.values(g).map(x => Object.assign(x, { d: x.r - x.p })).filter(x => Math.abs(x.d) >= 15).sort((a, b) => Math.abs(b.d) - Math.abs(a.d));
 }
 function reservas() { // contas + investimentos, pela leitura mais recente
   const p = {}; (state.saldos || []).forEach(x => { p[x.acct] = x; });
@@ -105,10 +121,6 @@ const ir = (tab, f) => { ui.tab = tab; location.hash = tab; if (f) ui.f = Object
 const porco = ok => `<div class="in-porco">${ok ? pig(3) : `<div class="pigwrap">${spr(PIG_WORRY, 3)}</div>`}</div>`;
 const barra = (v, max, cor) => `<div class="in-bar"><i style="width:${Math.max(0, Math.min(100, max ? v / max * 100 : 0))}%;background:${cor}"></i></div>`;
 const NUMEROS = ['zero', 'um', 'dois', 'três', 'quatro', 'cinco', 'seis'];
-function porque(x, m) { // quem puxou a categoria
-  const t = lojas(txsCat(m, x.c.id))[0]; if (!t || t.v < x.v * 0.3) return '';
-  return `Mais em ${esc(t.nome)}${t.n > 1 ? ` (${t.n} vezes)` : ''}: ${fmt0(t.v)}`;
-}
 function linhaCat(x, m, sub) {
   return `<button class="in-lin" data-cat="${x.c.id}" data-m="${m}"><span class="in-ic" style="background:${x.c.color}33">${ico(x.c.id)}</span>
     <span class="in-tx"><b>${esc(catById(x.c.id).name)}</b><small>${sub}</small></span><span class="in-vl">${fmt0(x.v)}</span></button>`;
@@ -125,28 +137,45 @@ function frase(m) {
 }
 
 // ---------------------------------------------------------------- Início
+const faixa = ms => ms.length > 1 ? `${MN[+ms[0].slice(5, 7) - 1]} a ${MN[+ms[ms.length - 1].slice(5, 7) - 1]}` : ml(ms[0]);
+const variou = x => `<span class="in-var ${x.d > 0 ? 'neg' : 'pos'}">${x.d > 0 ? '▲' : '▼'} ${fmt0(Math.abs(x.d))}</span>`;
+function mini(id, T) { // os 6 meses comparados, os 3 últimos em cor
+  const ms = [...T.P, ...T.R], v = ms.map(m => Math.max(0, gasto(summ(m), id))), mx = Math.max(1, ...v), sobe = media(v.slice(T.P.length)) > media(v.slice(0, T.P.length));
+  return `<span class="in-mini" aria-hidden="true">${v.map((x, i) => `<i style="height:${x / mx * 100}%;background:${i < T.P.length ? '#dccfe0' : sobe ? '#ff7d9f' : '#4fc08d'}"></i>`).join('')}</span>`;
+}
+function linhaTend(x, T) {
+  const l = lojasMudaram(x.c.id, T).find(y => (y.d > 0) === (x.d > 0));
+  const sub = x.tipo === 'pico' ? `pico em ${mesMin(x.pico)}${x.d < 0 ? ', já passou' : ''}` : `${fmt0(x.p)} → ${fmt0(x.r)}`;
+  return `<button class="in-lin" data-tend="${x.c.id}"><span class="in-ic" style="background:${x.c.color}33">${ico(x.c.id)}</span>
+    <span class="in-tx"><b>${esc(catById(x.c.id).name)}</b><small>${sub}</small>${x.tipo !== 'pico' && l && Math.abs(l.d) >= Math.abs(x.d) * 0.3 ? `<small class="in-cort">${esc(l.nome)}</small>` : ''}</span>
+    ${mini(x.c.id, T)}${x.tipo === 'pico' ? '' : variou(x)}</button>`;
+}
+let verIguais = false;
 function viewInicio() {
   const m = mesDoInicio(); if (!m) return vazio();
-  const s = summ(m), and = m === curMonth(), sob = s.inc - s.exp, fora = foraDoNormal(m), F = futuro(), C = combinados(), H = habitos();
-  let h = '';
-  if (state.txs.some(t => t.demo)) h += '<p class="in-nota">Você está vendo dados de exemplo.</p>';
-  h += `<section class="card in-hero ${sob >= 0 ? 'bom' : 'ruim'}">${porco(sob >= 0)}
-    <div class="in-sob">${mesNome(m)}${and ? ', até agora' : ''}</div>
-    <h1>${sob >= 0 ? 'Sobrou' : 'Você gastou'} <b>${fmt0(Math.abs(sob))}</b>${sob >= 0 ? '' : ' a mais do que entrou'}</h1>
-    ${barra(s.exp, Math.max(s.inc, s.exp), '#ff8fab')}
-    <div class="in-dois"><span>Gastou <b>${fmt0(s.exp)}</b></span><span>Entrou <b>${fmt0(s.inc)}</b></span></div>
-    ${frase(m) ? `<p>${frase(m)}</p>` : ''}
-    ${s.inv > 0.5 ? `<p class="in-inv">🌱 Você também investiu ${fmt0(s.inv)}. Não conta como gasto: continua sendo seu.</p>` : s.inv < -0.5 ? `<p class="in-inv">🪴 Você resgatou ${fmt0(-s.inv)} dos investimentos. Não conta como renda.</p>` : ''}</section>`;
-  if (F) {
-    const x = F.foco, pens = x.acaba.map(y => y.c.name.toLowerCase());
-    h += `<button class="card in-fut ${x.res >= 0 ? 'bom' : 'ruim'}" data-ir="futuro"><div class="in-sob">${pens.length ? `Quando acabar: ${esc(lista(pens))}` : 'No seu ritmo de hoje'}</div>
-      <h2>${pens.length ? `A partir de ${mesAno(x.de)}, ` : 'Todo mês '}${x.res >= 0 ? (pens.length ? 'ainda sobram' : 'sobram') : (pens.length ? 'vão faltar' : 'faltam')} cerca de <b>${red(Math.abs(x.res))}</b>${pens.length ? ' por mês' : ''}</h2>
-      <span class="in-seta">${x.res < 0 ? 'Ver como fechar essa conta' : 'Ver a conta'} ›</span></button>`;
-  }
+  const s = summ(m), and = m === curMonth(), sob = s.inc - s.exp, T = tendencias(), C = combinados();
+  let h = state.txs.some(t => t.demo) ? '<p class="in-nota">Você está vendo dados de exemplo.</p>' : '';
+  if (T) {
+    const g = T.geral, estavel = Math.abs(g.d) <= Math.max(100, g.p * 0.05), ms = allMonths().filter(x => x <= curMonth()).slice(-12), mx = Math.max(1, ...ms.map(x => summ(x).exp)), oc = T.ocasiao;
+    const pc = g.p ? Math.round(Math.abs(g.d / g.p) * 100) : 0;
+    h += `<section class="card in-hero ${estavel ? '' : g.d > 0 ? 'ruim' : 'bom'}">${porco(estavel || g.d < 0)}<div class="in-sob">Seus gastos do dia a dia</div>
+      <h1>${estavel ? 'Estão <b>estáveis</b>' : `Estão ${g.d > 0 ? 'subindo' : 'caindo'}<b>${g.d > 0 ? '▲' : '▼'} ${pc}%</b>`}</h1>
+      <p class="in-comp">De <b>${red(g.p)}</b> para <b>${red(g.r)}</b> por mês<small>média de ${faixa(T.R)}, comparada com ${faixa(T.P)}</small></p>
+      ${!estavel && g.tipo === 'pico' ? `<p>A diferença vem de um mês só: ${mesMin(g.pico)}.</p>` : ''}
+      <div class="in-meses in-ev">${ms.map(x => { const q = summ(x), ro = Math.max(0, rotina(q)), o = Math.max(0, q.exp - rotina(q));
+        return `<button data-vermes="${x}" aria-label="${mesNome(x)}: gastou ${fmt0(q.exp)}"><span class="in-col pilha"><i style="height:${o / mx * 100}%;background:#cdbcf5"></i><i style="height:${ro / mx * 100}%;background:${T.R.includes(x) ? '#ff7d9f' : '#ffc4d4'}"></i></span>${MN[+x.slice(5, 7) - 1]}${x === curMonth() ? '*' : ''}</button>`; }).join('')}</div>
+      <div class="legend in-leg"><span><span class="dot" style="background:#ff7d9f"></span>dia a dia</span><span><span class="dot" style="background:#cdbcf5"></span>viagens e extraordinários</span></div>
+      ${oc.r > 50 || oc.p > 50 ? `<p class="in-inv">Viagens e extraordinários, à parte: ${red(oc.p)} → ${red(oc.r)} por mês.</p>` : ''}</section>`;
+    const bloco = (t, l, cor) => l.length ? `<section class="card"><h2 class="${cor}">${t}</h2>${l.map(x => linhaTend(x, T)).join('')}</section>` : '';
+    h += bloco('▲ Crescendo por mês', T.sobe, 'neg') + bloco('▼ Diminuindo por mês', T.desce, 'pos');
+    if (!T.sobe.length && !T.desce.length) h += '<section class="card"><h2>Nenhuma categoria mudou de patamar</h2><p class="in-p">Nada subiu ou caiu de forma constante nos últimos meses.</p></section>';
+    h += bloco('Pico de um mês só', T.pico, '');
+    if (T.igual.length) h += `<section class="card in-est"><button class="in-cl" id="inIguais" aria-expanded="${verIguais}"><span><b>Estáveis</b><small>${T.igual.length} ${T.igual.length > 1 ? 'categorias' : 'categoria'} sem mudança relevante</small></span><b>${verIguais ? '−' : '+'}</b></button>
+      ${verIguais ? T.igual.map(x => `<button class="in-lin" data-tend="${x.c.id}"><span class="in-ic" style="background:${x.c.color}33">${ico(x.c.id)}</span><span class="in-tx"><b>${esc(catById(x.c.id).name)}</b></span><span class="in-vl">${fmt0(x.r)}</span></button>`).join('') : ''}</section>`;
+  } else h += '<section class="card"><h2>As tendências aparecem com 5 meses completos</h2><p class="in-p">Comparo os 3 últimos meses com os anteriores. Enquanto isso, veja cada mês em Gastos.</p></section>';
+  h += `<button class="card in-pend" data-vermes="${m}"><span><small>${mesNome(m)}${and ? ', até agora' : ''}</small><b>Gastou ${fmt0(s.exp)}, ${sob >= 0 ? 'sobrou' : 'faltou'} ${fmt0(Math.abs(sob))}</b></span><i>›</i></button>`;
   if (C.length) h += `<section class="card"><h2>Seus combinados</h2>${C.map(c => cartaoCombinado(c, m)).join('')}</section>`;
-  else if (H.length) { const x = H[0]; h += `<section class="card"><div class="in-sob">Onde mais dá para economizar</div>${cartaoHabito(x)}</section>`; }
-  if (fora.length) h += `<section class="card"><h2>O que saiu do normal</h2>${fora.slice(0, 3).map(x => linhaCat(x, m, (x.oc ? 'gasto de ocasião' : x.base > 1 ? `${fmt0(x.d)} a mais que o seu normal` : 'não é um gasto de todo mês') + (porque(x, m) ? '<br>' + porque(x, m) : ''))).join('')}</section>`;
-  if (s.pend) h += `<button class="card in-pend" data-pend="${m}">❓ <span><b>${s.pend} ${s.pend > 1 ? 'lançamentos' : 'lançamento'} sem categoria</b><small>Classificar deixa tudo aqui mais certeiro</small></span><i>›</i></button>`;
+  if (s.pend) h += `<button class="card in-pend" data-pend="${m}">❓ <span><b>${s.pend} ${s.pend > 1 ? 'lançamentos' : 'lançamento'} sem categoria</b><small>Eles ficam fora das tendências por categoria</small></span><i>›</i></button>`;
   return h;
 }
 function cartaoHabito(x) {
@@ -215,7 +244,7 @@ function viewFuturo() {
 }
 
 // ---------------------------------------------------------------- Mais
-const MAIS = [['lanc', '📒', 'Lançamentos', 'Buscar e corrigir categorias'], ['parcelas', '📆', 'Parcelas', 'O que falta pagar e até quando'], ['recorrentes', '🔁', 'Assinaturas e fixos', 'O que se repete todo mês'],
+const MAIS = [['futuro', '🔮', 'Futuro', 'A conta quando a pensão acabar'], ['parcelas', '📆', 'Parcelas', 'O que falta pagar e até quando'], ['recorrentes', '🔁', 'Assinaturas e fixos', 'O que se repete todo mês'],
   ['invest', '🌱', 'Investimentos', 'Quanto tem e quanto rendeu'], ['viagens', '✈️', 'Viagens', 'Quanto custou cada uma'], ['mes', '🌸', 'Mês detalhado', 'Saldos das contas e tabelas'], ['ano', '📅', '12 meses', 'Renda e gastos mês a mês'], ['importar', '🔗', 'Bancos', 'Conexões e sincronização']];
 const viewMais = () => `<section class="card in-mais">${MAIS.map(([t, i, n, d]) => `<button class="in-lin" data-ir="${t}"><span class="in-ic">${i}</span><span class="in-tx"><b>${n}</b><small>${d}</small></span><span class="in-vl">›</span></button>`).join('')}</section>`;
 
@@ -227,9 +256,20 @@ function folha(titulo, total, corpo) {
   const fecha = () => { f.remove(); document.body.style.overflow = ''; };
   f.querySelector('.mp-fundo').onclick = f.querySelector('.mp-fx').onclick = fecha; return { f, fecha };
 }
+function historico(id, T) {
+  const ms = allMonths().filter(x => x <= curMonth()).slice(-12), v = ms.map(x => Math.max(0, gasto(summ(x), id))), mx = Math.max(1, ...v), k = x => Math.round(x) >= 1000 ? (x / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + 'k' : String(Math.round(x));
+  return `<div class="in-meses in-hist">${ms.map((x, i) => `<div><em>${v[i] > 0.5 ? k(v[i]) : ''}</em><span class="in-col"><i style="height:${v[i] / mx * 100}%;background:${T && T.R.includes(x) ? '#ff7d9f' : '#e6d5e8'}"></i></span>${MN[+x.slice(5, 7) - 1]}${x === curMonth() ? '*' : ''}</div>`).join('')}</div>`;
+}
+function abrirTend(id) {
+  const T = tendencias(), x = [...T.sobe, ...T.desce, ...T.pico, ...T.igual].find(y => y.c.id === id), L = lojasMudaram(id, T), ult = T.R[T.R.length - 1];
+  const parte = (t, l) => l.length ? `<h3 class="in-h3">${t}</h3>${l.slice(0, 5).map(y => `<div class="in-cl"><span>${esc(y.nome)}<small>${y.p < 1 ? 'não aparecia antes' : y.r < 1 ? 'não apareceu mais' : `${fmt0(y.p)} → ${fmt0(y.r)} por mês`}</small></span>${variou(y)}</div>`).join('')}` : '';
+  const { f, fecha } = folha(catById(id).name, `${fmt0(x.r)} por mês`, `<p class="in-p">${x.tipo === 'pico' ? `Teve um pico em ${mesMin(x.pico)}. Os outros meses não mudaram de patamar.` : x.tipo === 'igual' ? `Estável: antes era ${fmt0(x.p)} por mês.` : `${x.d > 0 ? 'Subiu' : 'Caiu'} ${fmt0(Math.abs(x.d))} por mês${x.p > 1 ? `: antes era ${fmt0(x.p)}` : ''}.`} Média de ${faixa(T.R)}, comparada com ${faixa(T.P)}.</p>
+    ${historico(id, T)}${parte('O que aumentou', L.filter(y => y.d > 0))}${parte('O que diminuiu', L.filter(y => y.d < 0))}<button class="mp-vertodas" id="inMes">ver os gastos de ${mesMin(ult)}</button>`);
+  f.querySelector('#inMes').onclick = () => { fecha(); abrirCat(id, ult); };
+}
 function abrirCat(id, m) { // agrupado por loja: "Uber, 14 vezes" diz mais que 14 linhas
   const c = catById(id), l = txsCat(m, id), dia = d => d.slice(8, 10) + '/' + d.slice(5, 7);
-  const { f, fecha } = folha(`${c.name} · ${mesMin(m)}`, fmt0(gasto(summ(m), id)), lojas(l).map(g => `<details class="in-loja"><summary><span><b>${esc(g.nome)}</b><small>${g.n > 1 ? `${g.n} vezes` : dia(g.l[0].date)}</small></span><b>${fmt(g.v)}</b></summary>
+  const { f, fecha } = folha(`${c.name} · ${mesMin(m)}`, fmt0(gasto(summ(m), id)), historico(id, tendencias()) + lojas(l).map(g => `<details class="in-loja"><summary><span><b>${esc(g.nome)}</b><small>${g.n > 1 ? `${g.n} vezes` : dia(g.l[0].date)}</small></span><b>${fmt(g.v)}</b></summary>
     ${g.l.sort((a, b) => b.date.localeCompare(a.date)).map(t => `<div class="mp-fitem"><div class="mp-fsub">${dia(t.date)} · ${esc(acctById(t.acct).name)}${t.inst ? ` · parcela ${t.inst.n} de ${t.inst.t}` : ''}</div><div class="mp-fval">${fmt(-t.amount)}</div></div>`).join('')}</details>`).join('') + '<button class="mp-vertodas" id="inCorr">corrigir categorias</button>');
   f.querySelector('#inCorr').onclick = () => { fecha(); ir('lanc', { month: m, cat: id }); };
 }
@@ -246,10 +286,12 @@ function editarFonte(id) {
 
 // ---------------------------------------------------------------- navegação
 const TELAS = { inicio: viewInicio, gastos: viewGastos, futuro: viewFuturo, mais: viewMais };
-const NAV = [['inicio', '🐷', 'Início'], ['gastos', '🛍️', 'Gastos'], ['futuro', '🔮', 'Futuro'], ['mais', '☰', 'Mais']];
+const NAV = [['inicio', '🐷', 'Início'], ['gastos', '🛍️', 'Gastos'], ['lanc', '📒', 'Lançamentos'], ['mais', '☰', 'Mais']];
 el('nav').insertAdjacentHTML('afterbegin', NAV.map(([t, i, n]) => `<button class="in-nav" data-tab="${t}"><span class="ni">${i}</span><span class="nl">${n}</span></button>`).join(''));
 const todos = (s, f) => document.querySelectorAll('#app ' + s).forEach(b => b.onclick = () => f(b.dataset, b));
 function ligar() {
+  todos('[data-tend]', d => abrirTend(d.tend)); todos('[data-vermes]', d => { ui.gm = d.vermes; todas = false; ir('gastos'); });
+  if (el('inIguais')) el('inIguais').onclick = () => { verIguais = !verIguais; refaz(); };
   todos('[data-ir]', d => ir(d.ir)); todos('[data-cat]', d => abrirCat(d.cat, d.m)); todos('[data-mes]', d => { ui.gm = d.mes; todas = false; refaz(); });
   todos('[data-pend]', d => ir('lanc', { month: d.pend, cat: '__pend' })); todos('[data-fonte]', d => editarFonte(d.fonte));
   todos('[data-hab]', d => combinar(d.hab, guardados()[d.hab] ? null : +d.lim)); todos('[data-tira]', d => combinar(d.tira, null));
@@ -260,11 +302,11 @@ const renderAntes = window.render;
 window.render = function () {
   const nova = TELAS[ui.tab];
   if (nova && !CEL()) ui.tab = 'mes';           // telas só do celular
-  if (!nova || !CEL()) {
-    renderAntes.apply(this, arguments);
-    if (CEL()) { el('app').insertAdjacentHTML('afterbegin', '<button class="in-volta" data-ir="mais">‹ Mais</button>'); el('app').querySelector('.in-volta').onclick = () => ir('mais'); }
-  } else { el('app').innerHTML = `<div class="in">${nova()}</div>`; ligar(); }
-  const on = CEL() ? (nova ? ui.tab : 'mais') : ui.tab;
+  const principal = NAV.some(n => n[0] === ui.tab);
+  if (!nova || !CEL()) renderAntes.apply(this, arguments);
+  else { el('app').innerHTML = `<div class="in">${nova()}</div>`; ligar(); }
+  if (CEL() && !principal) { el('app').insertAdjacentHTML('afterbegin', '<button class="in-volta">‹ Mais</button>'); el('app').querySelector('.in-volta').onclick = () => ir('mais'); }
+  const on = CEL() && !principal ? 'mais' : ui.tab;
   document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === on));
 };
 if (CEL() && ui.tab === 'mes') ui.tab = 'inicio';

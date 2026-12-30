@@ -1,5 +1,5 @@
-// Guarda o app no celular para abrir sem internet (versão c5e2a94017)
-const CACHE = 'porquinho-c5e2a94017';
+// Guarda o app no celular para abrir sem internet (versão e8a05c7231)
+const CACHE = 'porquinho-e8a05c7231';
 const ARQS = ['./', 'index.html', 'leitor.js', 'celular.js', 'inicio.js', 'celular.css', 'manifest.webmanifest', 'icone.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(ARQS)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
