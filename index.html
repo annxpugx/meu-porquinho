@@ -222,7 +222,7 @@ th.sortable{cursor:pointer;user-select:none;white-space:nowrap}th.sortable:hover
   font-size:13px;font-weight:700;box-shadow:0 6px 18px #e79ab944;transition:opacity .4s,transform .4s;max-width:70vw}
 #mpStatus.some{opacity:0;transform:translateY(10px);pointer-events:none}
 </style>
-<link rel="stylesheet" href="celular.css?v=a37c60e5">
+<link rel="stylesheet" href="celular.css?v=b48d71f6">
 </head>
 <body>
 <div id="splash"><div class="porco">🐷</div><div class="sombra"></div><b>Meu Porquinho</b><div class="pts"><i></i><i></i><i></i></div></div>
@@ -245,7 +245,7 @@ th.sortable{cursor:pointer;user-select:none;white-space:nowrap}th.sortable:hover
 <main id="app"></main>
 <div id="modal"><div class="box" id="modalBox"></div></div>
 <div id="toast"></div>
-<script src="leitor.js?v=a37c60e5"></script>
+<script src="leitor.js?v=b48d71f6"></script>
 <script>
 'use strict';
 // ====================== Configuração padrão ======================
@@ -916,9 +916,12 @@ bind.lanc=()=>{
     const t=state.txs.find(x=>x.id===tr.dataset.id);
     tr.querySelector('.cSel').onchange=e=>{t.cat=e.target.value;t.locked=true;t.userSet=true;if(t.trip){t.tripManual=true;delete t.trip;delete t.catOrig;}save();if(t.cat==='viagem'){pedirViagem(t);return;}suggestRule(t);};
     {const b=tr.querySelector('.tvBtn');if(b)b.onclick=()=>pedirViagem(t);}
-    tr.querySelector('.del').onclick=()=>{state.txs=state.txs.filter(x=>x!==t);save();render();};
+    tr.querySelector('.del').onclick=()=>{if(!confirm('Apagar '+t.desc+' ('+fmt(t.amount)+')?\nEle não volta nas próximas sincronizações.'))return;apagarTx(t);const y=window.scrollY;render();window.scrollTo(0,y);};
   });
 };
+// apagado à mão fica apagado: sem esta lista, o leitor traria o lançamento de volta na próxima sincronização
+function apagarTx(t){state.txs=state.txs.filter(x=>x!==t);state.apagados=[...new Set([...(state.apagados||[]),t.id])];save();}
+function semApagados(l){const A=new Set(state.apagados||[]);return A.size?l.filter(t=>!A.has(t.id)):l;}
 function suggestRule(t){
   const key=descKey(t.desc);const dir=t.amount<0?'out':'in';
   const count=k=>{const kk=normRule(k);return state.txs.filter(x=>x!==t&&!x.locked&&(x.amount<0?'out':'in')===dir&&(' '+norm(x.desc)+' ').includes(kk)&&x.cat!==t.cat).length;};
@@ -1454,7 +1457,8 @@ function sincAplica(M,mud){
     for(const id of mud){const e=M[id];
       if(id.startsWith('k:')){const k=id.slice(2);if(e)state[k]=e.v;else if(!['rules','categories','accounts'].includes(k))delete state[k];if(k==='rules'||k==='categories')regras=true;}
       else if(id.startsWith('s:')){const k=id.slice(2);if(e)state.settings[k]=e.v;else delete state.settings[k];}}
-    var tirou=tirarRepetidas();
+    {const q=state.txs.length;state.txs=semApagados(state.txs);var voltou=q-state.txs.length;}
+    var tirou=tirarRepetidas()+voltou;
     if(regras)reapplyRules();else applyTrips();
     save();
   }finally{sincAplicando=false;}
@@ -1980,8 +1984,9 @@ function mergeExtratos(){
   for(const t of state.txs){const d=descById[t.id];if(d&&t.desc!==d&&!t.descManual)t.desc=d;}
   const byId={};D.txs.forEach(x=>{if(x.cat)byId[x.id]=x.cat;});
   for(const t of state.txs){const c=byId[t.id];if(!c||t.userSet||t.tripManual)continue;if(t.trip){if(t.catOrig!==c)t.catOrig=c;}else if(t.cat!==c){t.cat=c;t.locked=true;}}
+  state.txs=semApagados(state.txs);
   const ids=new Set(state.txs.map(t=>t.id));let n=0;const novos=[];
-  for(const x of D.txs){
+  for(const x of semApagados(D.txs)){
     if(ids.has(x.id))continue; // o que já existe fica como está (inclui o que você reclassificou)
     const t={...x}; if(t.cat)t.locked=true; else {t.cat=categorize(t);t.locked=false;}
     state.txs.push(t);ids.add(t.id);novos.push(t);
@@ -2147,7 +2152,7 @@ render();
 {const sp=document.getElementById('splash');if(sp){sp.classList.add('sai');setTimeout(()=>sp.remove(),400);}}
 setTimeout(()=>{if(window.MP_APARELHO==='celular'){if(sincLigado())sincAlteracoes(true);}else sincTudoAbrir();},250);
 </script>
-<script src="celular.js?v=a37c60e5"></script>
-<script src="inicio.js?v=a37c60e5"></script>
+<script src="celular.js?v=b48d71f6"></script>
+<script src="inicio.js?v=b48d71f6"></script>
 </body>
 </html>
