@@ -222,7 +222,7 @@ th.sortable{cursor:pointer;user-select:none;white-space:nowrap}th.sortable:hover
   font-size:13px;font-weight:700;box-shadow:0 6px 18px #e79ab944;transition:opacity .4s,transform .4s;max-width:70vw}
 #mpStatus.some{opacity:0;transform:translateY(10px);pointer-events:none}
 </style>
-<link rel="stylesheet" href="celular.css?v=f29d1b84">
+<link rel="stylesheet" href="celular.css?v=a37c60e5">
 </head>
 <body>
 <div id="splash"><div class="porco">🐷</div><div class="sombra"></div><b>Meu Porquinho</b><div class="pts"><i></i><i></i><i></i></div></div>
@@ -245,7 +245,7 @@ th.sortable{cursor:pointer;user-select:none;white-space:nowrap}th.sortable:hover
 <main id="app"></main>
 <div id="modal"><div class="box" id="modalBox"></div></div>
 <div id="toast"></div>
-<script src="leitor.js?v=f29d1b84"></script>
+<script src="leitor.js?v=a37c60e5"></script>
 <script>
 'use strict';
 // ====================== Configuração padrão ======================
@@ -538,6 +538,23 @@ function tirarRepetidas(){
     if(tirar.has(t)||!PREVISTA.test(t.id)||!t.inst)continue;
     const f=(reais[t.acct+'|'+t.month+'|'+t.inst.t+'|'+lojaChave(t.desc)]||[]).find(r=>mesmoValor(r,t));
     if(f){juntaMarcas(f,t);tirar.add(t);}
+  }
+  // a mesma parcela com duas datas: a fatura traz o dia da COMPRA (17/03, parcela 9) e a Pluggy o dia da COBRANÇA (13/11).
+  // São a mesma quando a distância entre as datas é a de n−1 meses; cada uma só casa com uma (duas compras iguais continuam duas).
+  const porLoja={},casada=new Set();
+  for(const t of state.txs){if(tirar.has(t)||!(t.amount<0)||acctById(t.acct).kind!=='card')continue;const k=t.acct+'|'+t.month+'|'+lojaChave(t.desc);(porLoja[k]=porLoja[k]||[]).push(t);}
+  for(const arr of Object.values(porLoja)){
+    if(arr.length<2)continue;
+    arr.sort((a,b)=>a.date.localeCompare(b.date)||(a.id<b.id?-1:a.id>b.id?1:0));
+    for(const c of arr){
+      const p=c.inst||null,velha=monthsDiff(c.date.slice(0,7),c.month)>=2;if(casada.has(c)||(p?p.n<2:!velha))continue; // sem número, mas com data de meses antes da fatura: também é parcela
+      const b=arr.find(b=>{if(b===c||casada.has(b)||Math.abs(b.amount-c.amount)>0.15||(p&&b.inst&&b.inst.t!==p.t))return false;
+        const dias=(new Date(b.date)-new Date(c.date))/864e5;return dias>=20&&(p?Math.abs(dias/30.44-(p.n-1))<=1.2:monthsDiff(b.date.slice(0,7),b.month)<=1);});
+      if(!b)continue;
+      // fica a da fatura, que tem o número da parcela; se ela for só previsão, fica a do banco
+      const [f,x]=PREVISTA.test(c.id)?[b,c]:[c,b];
+      casada.add(b);casada.add(c);juntaMarcas(f,x);if(!f.inst&&x.inst)f.inst=x.inst;tirar.add(x);
+    }
   }
   if(tirar.size)state.txs=state.txs.filter(t=>!tirar.has(t));
   return tirar.size;
@@ -2130,7 +2147,7 @@ render();
 {const sp=document.getElementById('splash');if(sp){sp.classList.add('sai');setTimeout(()=>sp.remove(),400);}}
 setTimeout(()=>{if(window.MP_APARELHO==='celular'){if(sincLigado())sincAlteracoes(true);}else sincTudoAbrir();},250);
 </script>
-<script src="celular.js?v=f29d1b84"></script>
-<script src="inicio.js?v=f29d1b84"></script>
+<script src="celular.js?v=a37c60e5"></script>
+<script src="inicio.js?v=a37c60e5"></script>
 </body>
 </html>

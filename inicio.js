@@ -27,9 +27,11 @@ function mesDoInicio() { // o atual; se ele ainda não tem gasto nenhum, o anter
   return ms.slice().reverse().find(m => summ(m).exp > 0) || ms[ms.length - 1];
 }
 const loja = d => (d || '').replace(/\(?\s*parcela.*$/i, '').split(/\s{2,}/)[0].replace(/^(pix enviado|pix recebido|compra no (débito|debito|crédito|credito))\s*[:\-–]?\s*/i, '').trim() || d;
+// no cartão a mesma loja vem escrita de vários jeitos (com cidade, em maiúsculas, com o número da parcela)
+const chaveLoja = t => (acctById(t.acct).kind === 'card' && lojaChave(t.desc)) || descKey(t.desc);
 function lojas(txs) {
   const g = {};
-  for (const t of txs) { const k = descKey(t.desc), x = g[k] || (g[k] = { nome: loja(t.desc), v: 0, n: 0, l: [] }); x.v -= t.amount; x.n++; x.l.push(t); }
+  for (const t of txs) { const k = chaveLoja(t), x = g[k] || (g[k] = { nome: loja(t.desc), v: 0, n: 0, l: [] }); x.v -= t.amount; x.n++; x.l.push(t); }
   return Object.values(g).sort((a, b) => b.v - a.v);
 }
 const txsCat = (m, c) => summ(m).txs.filter(t => t.cat === c);
@@ -53,7 +55,7 @@ function tendencias() {
 }
 // dentro da categoria, quais lojas mudaram (média por mês)
 function lojasMudaram(id, T) {
-  const g = {}, junta = (ms, k) => ms.forEach(m => txsCat(m, id).forEach(t => { const q = descKey(t.desc), x = g[q] || (g[q] = { nome: loja(t.desc), r: 0, p: 0 }); x[k] -= t.amount / ms.length; }));
+  const g = {}, junta = (ms, k) => ms.forEach(m => txsCat(m, id).forEach(t => { const q = chaveLoja(t), x = g[q] || (g[q] = { nome: loja(t.desc), r: 0, p: 0 }); x[k] -= t.amount / ms.length; }));
   junta(T.P, 'p'); junta(T.R, 'r');
   return Object.values(g).map(x => Object.assign(x, { d: x.r - x.p })).filter(x => Math.abs(x.d) >= 15).sort((a, b) => Math.abs(b.d) - Math.abs(a.d));
 }
@@ -274,7 +276,7 @@ function doMes(t) {
 }
 function abrirCat(id, m) { // agrupado por loja: "Uber, 14 vezes" diz mais que 14 linhas
   const c = catById(id), l = txsCat(m, id), dia = d => d.slice(8, 10) + '/' + d.slice(5, 7);
-  const { f, fecha } = folha(`${c.name} · ${mesMin(m)}`, fmt0(gasto(summ(m), id)), historico(id, tendencias()) + lojas(l).map(g => `<details class="in-loja"><summary><span><b>${esc(g.nome)}</b><small>${g.n > 1 ? `${g.n} vezes` : dia(g.l[0].date)}</small></span><b>${fmt(g.v)}</b></summary>
+  const { f, fecha } = folha(`${c.name} · ${mesMin(m)}`, fmt0(gasto(summ(m), id)), historico(id, tendencias()) + lojas(l).map(g => `<details class="in-loja"><summary><span><b>${esc(g.nome)}</b><small>${g.n > 1 ? `${g.n} vezes` : dia(g.l[0].date) + (g.l[0].inst ? ` · parcela ${g.l[0].inst.n} de ${g.l[0].inst.t}` : '')}</small></span><b>${fmt(g.v)}</b></summary>
     ${g.l.sort((a, b) => b.date.localeCompare(a.date)).map(t => `<div class="mp-fitem"><div class="mp-fsub">${dia(t.date)} · ${esc(acctById(t.acct).name)}${t.inst ? ` · parcela ${t.inst.n} de ${t.inst.t}` : ''}${doMes(t)}</div><div class="mp-fval">${fmt(-t.amount)}</div></div>`).join('')}</details>`).join('') + '<button class="mp-vertodas" id="inCorr">corrigir categorias</button>');
   f.querySelectorAll('[data-conta]').forEach(b => b.onclick = () => {
     const t = state.txs.find(y => y.id === b.dataset.conta), prox = !t.mesPago; t.contaDe = prox ? 'prox' : 'mesmo'; save(); fecha(); refaz(); toast('Agora conta em ' + mesAno(t.month));
@@ -317,6 +319,7 @@ window.render = function () {
   const on = CEL() && !principal ? 'mais' : ui.tab;
   document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === on));
 };
+{ const n = tirarRepetidas(); if (n) { save(); setTimeout(() => toast(n + (n > 1 ? ' lançamentos repetidos retirados' : ' lançamento repetido retirado')), 1500); } } // o que já estava guardado
 if (CEL() && ui.tab === 'mes') ui.tab = 'inicio';
 render();
 })();
