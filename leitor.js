@@ -402,6 +402,7 @@ function investimentos(dados, inv, log) {
   Object.assign(inv, { data, bruto, liquido, fonte: 'pluggy', dataRelatorio: dataRel,
     alocacao: pos.slice().sort((a, b) => (b.balance || 0) - (a.balance || 0)).map(v => ({
       classe: CLASSE_PL[v.type] || 'Outros', sub: SUB_PL[v.subtype] || cap(String(v.subtype || '').replace(/_/g, ' ')),
+      cod: v.code || v.name || '', q: v.quantity || 0, b: r2(v.amount || v.balance || 0), dia: (v.date || '').slice(0, 10),
       ativo: (v.name || v.code || '') + taxa(v) + venc(v), v: r2(v.balance || 0), pct: liquido ? r2((v.balance || 0) / liquido * 100) : 0 })) });
   log('EQI pela Pluggy: ' + pos.length + ' investimentos, R$ ' + liquido.toFixed(2));
   return inv;

@@ -295,3 +295,15 @@
   .in-h3 { font-size: 15px; margin: 14px 0 2px; color: #5a3f63; } #mpFolha .in-cl { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 9px 0; border-bottom: 1px solid #f6e4ee; font-size: 15px; } #mpFolha .in-cl small { display: block; font-size: 13px; color: #7d6a84; }
 }
 .in-conta-mes { border: 0; background: none; box-shadow: none; color: #c23c6e; font: inherit; font-size: 13px; font-weight: 700; text-decoration: underline; padding: 8px 0; min-height: 40px; }
+/* Posso comprar? */
+.mp-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; } .in-form select { width: 100% !important; min-height: 46px; } .mp-2 > label { min-width: 0; }
+.in .meio h1 b { color: #a8620c; } .in-hero h1 b.mp-veredito { font-size: 27px; line-height: 1.2; letter-spacing: -.02em; }
+.mp-op { border-top: 1px solid #f6e4ee; padding: 10px 0; } .mp-op b { font-size: 15px; } .in-hero .mp-op p { margin: 2px 0 0; }
+.mp-dica { background: #fff6e6; border-radius: 14px; padding: 12px 14px; margin-top: 12px; display: grid; gap: 4px; font-size: 15px; line-height: 1.4; } .mp-dica > b { color: #7a4a08; font-size: 14px; }
+.mp-dec { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 16px 0 6px; } .mp-dec button { min-height: 46px; } .mp-dec .primary { grid-column: 1 / -1; }
+.mp-abas { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; background: #fbeef5; border-radius: 14px; padding: 4px; margin: 8px 0; }
+.in .mp-abas button { border: 0; background: none; box-shadow: none; border-radius: 11px; min-height: 42px; padding: 4px; font-size: 13.5px; color: #6d5a72; } .in .mp-abas button.on { background: #fff; color: #b02a5c; font-weight: 800; }
+.mp-acoes { display: grid; gap: 8px; margin: 14px 0; } .mp-acoes button { min-height: 46px; } .mp-acoes .mp-ap { border: 0; background: none; box-shadow: none; color: #7d6a84; text-decoration: underline; }
+.in-form label.mp-ck { display: flex !important; align-items: center; gap: 10px; min-height: 44px; font-weight: 600; } .in-form .mp-ck input { width: 22px !important; min-height: 22px; flex: none; } .mp-ck small { display: block; }
+.mp-livre { border-bottom: 0; }
+.mp-sim { color: #1f8a58; } .mp-aperta { color: #a8620c; } .mp-nao { color: #cf2f63; }

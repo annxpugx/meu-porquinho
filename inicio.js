@@ -175,6 +175,7 @@ function viewInicio() {
     if (T.igual.length) h += `<section class="card in-est"><button class="in-cl" id="inIguais" aria-expanded="${verIguais}"><span><b>Estáveis</b><small>${T.igual.length} ${T.igual.length > 1 ? 'categorias' : 'categoria'} sem mudança relevante</small></span><b>${verIguais ? '−' : '+'}</b></button>
       ${verIguais ? T.igual.map(x => `<button class="in-lin" data-tend="${x.c.id}"><span class="in-ic" style="background:${x.c.color}33">${ico(x.c.id)}</span><span class="in-tx"><b>${esc(catById(x.c.id).name)}</b></span><span class="in-vl">${fmt0(x.r)}</span></button>`).join('') : ''}</section>`;
   } else h += '<section class="card"><h2>As tendências aparecem com 5 meses completos</h2><p class="in-p">Comparo os 3 últimos meses com os anteriores. Enquanto isso, veja cada mês em Gastos.</p></section>';
+  h += '<button class="card in-pend" data-ir="comprar">🛒 <span><b>Posso comprar?</b><small>Veja o que uma compra muda nos próximos meses</small></span><i>›</i></button>';
   h += `<button class="card in-pend" data-vermes="${m}"><span><small>${mesNome(m)}${and ? ', até agora' : ''}</small><b>Gastou ${fmt0(s.exp)}, ${sob >= 0 ? 'sobrou' : 'faltou'} ${fmt0(Math.abs(sob))}</b></span><i>›</i></button>`;
   if (C.length) h += `<section class="card"><h2>Seus combinados</h2>${C.map(c => cartaoCombinado(c, m)).join('')}</section>`;
   if (s.pend) h += `<button class="card in-pend" data-pend="${m}">❓ <span><b>${s.pend} ${s.pend > 1 ? 'lançamentos' : 'lançamento'} sem categoria</b><small>Eles ficam fora das tendências por categoria</small></span><i>›</i></button>`;
@@ -246,7 +247,7 @@ function viewFuturo() {
 }
 
 // ---------------------------------------------------------------- Mais
-const MAIS = [['futuro', '🔮', 'Futuro', 'A conta quando a pensão acabar'], ['parcelas', '📆', 'Parcelas', 'O que falta pagar e até quando'], ['recorrentes', '🔁', 'Assinaturas e fixos', 'O que se repete todo mês'],
+const MAIS = [['comprar', '🛒', 'Posso comprar?', 'Analisa a compra e guarda o que você decidiu'], ['futuro', '🔮', 'Futuro', 'A conta quando a pensão acabar'], ['parcelas', '📆', 'Parcelas', 'O que falta pagar e até quando'], ['recorrentes', '🔁', 'Assinaturas e fixos', 'O que se repete todo mês'],
   ['invest', '🌱', 'Investimentos', 'Quanto tem e quanto rendeu'], ['viagens', '✈️', 'Viagens', 'Quanto custou cada uma'], ['mes', '🌸', 'Mês detalhado', 'Saldos das contas e tabelas'], ['ano', '📅', '12 meses', 'Renda e gastos mês a mês'], ['conferir', '🔎', 'Conferência', 'O app bate com o banco?'], ['importar', '🔗', 'Bancos', 'Conexões e sincronização']];
 const viewMais = () => `<section class="card in-mais">${MAIS.map(([t, i, n, d]) => `<button class="in-lin" data-ir="${t}"><span class="in-ic">${i}</span><span class="in-tx"><b>${n}</b><small>${d}</small></span><span class="in-vl">›</span></button>`).join('')}</section>`;
 
@@ -295,12 +296,14 @@ function editarFonte(id) {
 }
 
 // ---------------------------------------------------------------- navegação
-const TELAS = { conferir: () => window.viewConferir(), inicio: viewInicio, gastos: viewGastos, futuro: viewFuturo, mais: viewMais };
+window.MP_TELA = { futuro, tendencias, reservas, habitos, guardados, rotina, gasto, med, media, mesMin, mesAno, porco, folha, refaz, OCASIAO };
+const TELAS = { comprar: () => window.viewComprar(), conferir: () => window.viewConferir(), inicio: viewInicio, gastos: viewGastos, futuro: viewFuturo, mais: viewMais };
 const NAV = [['inicio', '🐷', 'Início'], ['gastos', '🛍️', 'Gastos'], ['lanc', '📒', 'Lançamentos'], ['mais', '☰', 'Mais']];
 el('nav').insertAdjacentHTML('afterbegin', NAV.map(([t, i, n]) => `<button class="in-nav" data-tab="${t}"><span class="ni">${i}</span><span class="nl">${n}</span></button>`).join(''));
 const todos = (s, f) => document.querySelectorAll('#app ' + s).forEach(b => b.onclick = () => f(b.dataset, b));
 function ligar() {
   if (ui.tab === 'conferir') ligarConferir();
+  if (ui.tab === 'comprar') ligarComprar();
   todos('[data-tend]', d => abrirTend(d.tend)); todos('[data-vermes]', d => { ui.gm = d.vermes; todas = false; ir('gastos'); });
   if (el('inIguais')) el('inIguais').onclick = () => { verIguais = !verIguais; refaz(); };
   todos('[data-ir]', d => ir(d.ir)); todos('[data-cat]', d => abrirCat(d.cat, d.m)); todos('[data-mes]', d => { ui.gm = d.mes; todas = false; refaz(); });

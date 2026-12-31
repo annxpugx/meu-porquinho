@@ -222,7 +222,7 @@ th.sortable{cursor:pointer;user-select:none;white-space:nowrap}th.sortable:hover
   font-size:13px;font-weight:700;box-shadow:0 6px 18px #e79ab944;transition:opacity .4s,transform .4s;max-width:70vw}
 #mpStatus.some{opacity:0;transform:translateY(10px);pointer-events:none}
 </style>
-<link rel="stylesheet" href="celular.css?v=c59e82a7">
+<link rel="stylesheet" href="celular.css?v=d60fa3b8">
 </head>
 <body>
 <div id="splash"><div class="porco">🐷</div><div class="sombra"></div><b>Meu Porquinho</b><div class="pts"><i></i><i></i><i></i></div></div>
@@ -245,7 +245,7 @@ th.sortable{cursor:pointer;user-select:none;white-space:nowrap}th.sortable:hover
 <main id="app"></main>
 <div id="modal"><div class="box" id="modalBox"></div></div>
 <div id="toast"></div>
-<script src="leitor.js?v=c59e82a7"></script>
+<script src="leitor.js?v=d60fa3b8"></script>
 <script>
 'use strict';
 // ====================== Configuração padrão ======================
@@ -1427,13 +1427,16 @@ function sincFoto(){
 // O que só um lado mudou, vale; se os dois mudaram o mesmo item, vale a mudança mais recente.
 // quanto do lançamento foi decidido à mão (na primeira junção, a versão com mais decisões suas vence)
 const sincMao=v=>v?(v.userSet?1:0)+(v.tripManual?2:0)+(v.reemb?1:0)+(v.descManual?1:0):0;
+// compras anotadas e valores de cota: junta item por item (na mesma compra, vale a mudança mais recente)
+function juntaMapas(id,a,b){const o={...b};for(const k in a)o[k]=!b[k]?a[k]:id==='k:cotas'?{...b[k],...a[k]}:(a[k].em||0)>=(b[k].em||0)?a[k]:b[k];return o;}
 function sincJunta(L,B,R,lem,preferRemoto){
   const out={},mud=[],b=(B&&B.e)||{},r=(R&&R.e)||{},inicial=!B;
   for(const id of new Set([...Object.keys(L),...Object.keys(b),...Object.keys(r)])){
     const lv=L[id],bv=b[id],rv=r[id],ls=sj(lv),bs=sj(bv&&bv.v),rs=sj(rv&&rv.v),lc=ls!==bs,rc=rs!==bs;
     let fica=bv;
     const maoL=inicial&&id.startsWith('tx:')?sincMao(lv):0,maoR=inicial&&id.startsWith('tx:')?sincMao(rv&&rv.v):0;
-    if(lc&&rc&&ls!==rs&&lv&&rv&&(id==='k:apagados'||id==='k:mesmos'))fica={v:id==='k:apagados'?[...new Set([...rv.v,...lv])]:{...rv.v,...lv},em:Math.max(rv.em||0,lem||0)}; // listas: vale a soma dos dois
+    if(lc&&rc&&ls!==rs&&lv&&rv&&(id==='k:compras'||id==='k:cotas'))fica={v:juntaMapas(id,lv,rv.v),em:Math.max(rv.em||0,lem||0)};
+    else if(lc&&rc&&ls!==rs&&lv&&rv&&(id==='k:apagados'||id==='k:mesmos'))fica={v:id==='k:apagados'?[...new Set([...rv.v,...lv])]:{...rv.v,...lv},em:Math.max(rv.em||0,lem||0)}; // listas: vale a soma dos dois
     else if(lc&&rc&&ls!==rs&&maoL!==maoR&&lv!==undefined&&rv)fica=maoL>maoR?{v:lv,em:lem}:rv;
     else if(lc&&rc)fica=ls===rs?rv:(preferRemoto||((rv?rv.em:(R&&R.em))||0)>lem)?rv:(lv===undefined?undefined:{v:lv,em:lem});
     else if(lc)fica=lv===undefined?undefined:{v:lv,em:lem};
@@ -2010,6 +2013,7 @@ function mergeExtratos(){
      if(l&&l.length){const r=l.shift();if(t.userSet&&!r.userSet){r.cat=t.cat;r.userSet=true;r.locked=true;}tirar.add(t.id);}});
    if(tirar.size){state.txs=state.txs.filter(t=>!tirar.has(t.id));setTimeout(()=>toast(tirar.size+' lançamento(s) duplicado(s) da importação manual foram retirados'),2200);}}
   if(D.investimentos)state.invest=D.investimentos;
+  if(window.guardarCotas)guardarCotas();
   if(Array.isArray(D.saldos))state.saldos=D.saldos;
   // regras de estabelecimentos que vêm prontas do leitor (as que você criou continuam valendo primeiro)
   if(D.config&&Array.isArray(D.config.rulesExtra)){const tem=new Set(state.rules.map(r=>r.text.trim()+'|'+r.dir));for(const r of D.config.rulesExtra){const x={...r,text:normRule(r.text)};if(!tem.has(x.text.trim()+'|'+x.dir)){state.rules.push(x);tem.add(x.text.trim()+'|'+x.dir);}}}
@@ -2162,8 +2166,9 @@ render();
 {const sp=document.getElementById('splash');if(sp){sp.classList.add('sai');setTimeout(()=>sp.remove(),400);}}
 setTimeout(()=>{if(window.MP_APARELHO==='celular'){if(sincLigado())sincAlteracoes(true);}else sincTudoAbrir();},250);
 </script>
-<script src="celular.js?v=c59e82a7"></script>
-<script src="banco.js?v=c59e82a7"></script>
-<script src="inicio.js?v=c59e82a7"></script>
+<script src="celular.js?v=d60fa3b8"></script>
+<script src="banco.js?v=d60fa3b8"></script>
+<script src="comprar.js?v=d60fa3b8"></script>
+<script src="inicio.js?v=d60fa3b8"></script>
 </body>
 </html>
