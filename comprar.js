@@ -126,18 +126,32 @@ const valorHoje = (n, v, i) => i > 0 ? v * (1 - Math.pow(1 + i, -n)) / i : v * n
 function juros(vista, n, v) { // taxa ao mês embutida no parcelado
   if (v * n <= vista * 1.001) return 0; let a = 0, b = 1; for (let k = 0; k < 60; k++) { const x = (a + b) / 2; if (valorHoje(n, v, x) > vista) a = x; else b = x; } return a;
 }
+// tudo o que o site permite: à vista, cada número de parcelas sem juros até o limite e o parcelado com juros
+const aVista = q => q.pix || q.preco;
+function opcoes(q) {
+  const l = [{ k: 'vista', nome: q.pix ? 'À vista no Pix' : 'À vista', n: 1, parcela: 0, total: aVista(q), pag: { 0: aVista(q) } }];
+  if (q.pix) l.push({ k: 'card', nome: '1x no cartão', n: 1, parcela: 0, total: q.preco, pag: { 1: q.preco } });
+  for (let n = 2; n <= (q.sj || 0); n++) l.push({ k: 'sj' + n, nome: `${n}x de ${fmt(q.preco / n)}`, n, parcela: r2(q.preco / n), total: q.preco, pag: parcelas(n, q.preco / n) });
+  if (q.cjN > 1) l.push({ k: 'cj', nome: `${q.cjN}x de ${fmt(q.cjP)}`, n: q.cjN, parcela: q.cjP, total: r2(q.cjN * q.cjP), pag: parcelas(q.cjN, q.cjP), comJuros: true });
+  return l;
+}
+const RANK = { nao: 0, aperta: 1, sim: 2 };
 function analisa(q, C) {
-  const A = { q, vista: avalia(C, { 0: q.vista }), parc: null, dicas: [] }, i = C.rend.mes;
-  if (q.n > 1) { A.parc = avalia(C, parcelas(q.n, q.parcela)); A.juros = juros(q.vista, q.n, q.parcela); A.ganho = valorHoje(q.n, q.parcela, i) - q.vista; A.descMin = 1 - valorHoje(q.n, q.parcela, i) / (q.n * q.parcela); }
-  A.mesesRend = C.inv * i > 1 ? q.vista / (C.inv * i) : 0; A.deixa = q.vista * (Math.pow(1 + i, 12) - 1);
-  A.nivel = [A.vista, A.parc].some(x => x && x.nivel === 'sim') ? 'sim' : [A.vista, A.parc].some(x => x && x.nivel === 'aperta') ? 'aperta' : 'nao';
+  const v = aVista(q), i = C.rend.mes * Math.min(1, v > 0 ? C.inv / v : 0); // só rende o que está mesmo no D+0
+  const ops = opcoes(q).map(o => Object.assign(o, { av: avalia(C, o.pag), hoje: o.k === 'vista' ? o.total : valorHoje(o.n, o.n > 1 ? o.total / o.n : o.total, i), juros: o.n > 1 ? juros(v, o.n, o.total / o.n) : 0 }));
+  // entre os que apertam: parcela que deixa o mês no vermelho perde do à vista, e pagar juros perde de qualquer jeito sem juros
+  ops.forEach(o => { const k = RANK[o.av.nivel]; o.rank = !k ? 0 : o.comJuros ? 0.5 : k === 1 && o.n > 1 && o.av.nega ? 0.75 : k; });
+  const topo = Math.max(...ops.map(o => o.rank)), l = ops.filter(o => o.rank === topo).sort((a, b) => a.hoje - b.hoje || a.n - b.n), vista = ops[0];
+  // ganho pequeno não compensa uma conta todo mês
+  const m = l.includes(vista) && vista.hoje - l[0].hoje < Math.max(15, v * 0.01) ? vista : l[0];
+  const A = { q, C, ops, m, vista, nivel: ['nao', 'aperta', 'sim'][Math.ceil(topo)], dicas: [], i };
+  A.mesesRend = C.inv * C.rend.mes > 1 ? v / (C.inv * C.rend.mes) : 0; A.deixa = v * (Math.pow(1 + C.rend.mes, 12) - 1);
   if (A.nivel !== 'sim') {
-    let a = 0, b = Math.floor(q.vista / 10); while (a < b) { const x = Math.ceil((a + b) / 2); if (avalia(C, { 0: x * 10 }).nivel === 'sim') a = x; else b = x - 1; }
-    if (a * 10 >= Math.max(30, q.vista * 0.2)) A.dicas.push(`Até <b>${fmt0(a * 10)}</b> à vista, seria sim.`);
-    for (let w = 1; w <= 9; w++) if (avalia(C, { [w]: q.vista }).nivel === 'sim') { A.dicas.push(`Esperando até <b>${X().mesAno(C.meses[w].m)}</b>, seria sim.`); break; }
-    if (!A.juros) for (let n = 2; n <= 12; n++) if (n !== q.n && avalia(C, parcelas(n, q.vista / n)).nivel === 'sim') { A.dicas.push(`Em <b>${n}x de ${fmt0(q.vista / n)}</b> sem juros, seria sim.`); break; }
-    const g = (A.parc || A.vista).nega, h = X().habitos().filter(h => !X().guardados()[h.h.id])[0];
-    if (A.dicas.length < 2 && A.parc && g && h && h.economia >= g.falta) A.dicas.push(`Combinar ${h.h.nome.toLowerCase()} em ${fmt0(h.limite)} por mês cobriria o que falta.`);
+    let a = 0, b = Math.floor(v / 10); while (a < b) { const x = Math.ceil((a + b) / 2); if (avalia(C, { 0: x * 10 }).nivel === 'sim') a = x; else b = x - 1; }
+    if (a * 10 >= Math.max(30, v * 0.2)) A.dicas.push(`Até <b>${fmt0(a * 10)}</b> à vista, seria sim.`);
+    for (let w = 1; w <= 9; w++) if (avalia(C, { [w]: v }).nivel === 'sim') { A.dicas.push(`Esperando até <b>${X().mesAno(C.meses[w].m)}</b>, seria sim.`); break; }
+    const g = m.n > 1 && m.av.nega, h = X().habitos().filter(h => !X().guardados()[h.h.id])[0];
+    if (A.dicas.length < 2 && g && h && h.economia >= g.falta) A.dicas.push(`Combinar ${h.h.nome.toLowerCase()} em ${fmt0(h.limite)} por mês cobriria o que falta.`);
   }
   const T = X().tendencias(); A.sobe = T && q.cat ? T.sobe.find(x => x.c.id === q.cat) : null;
   return A;
@@ -145,34 +159,67 @@ function analisa(q, C) {
 
 // ---------------------------------------------------------------- tela
 const NOTA = { sim: 'sim', aperta: 'aperta', nao: 'melhor não' };
-const F0 = () => ui.compra || (ui.compra = { nome: '', vista: '', n: '1', parcela: '', cat: '' });
+const F0 = () => ui.compra || (ui.compra = { nome: '', preco: '', pix: '', sj: '10', cjn: '12', cjp: '', on: {}, cat: '' });
 function pedido() {
-  const f = F0(), vista = num(f.vista), n = Math.max(1, Math.min(24, parseInt(f.n) || 1)), nome = f.nome.trim(), g = nome ? categorize({ desc: nome, amount: -1, acct: '' }) : '';
-  return { nome: nome || 'Compra', vista, n, parcela: n > 1 ? num(f.parcela) || r2(vista / n) : 0, cat: f.cat || (g && catById(g).type === 'expense' && g !== 'aclass' ? g : '') };
+  const f = F0(), nome = f.nome.trim(), g = nome ? categorize({ desc: nome, amount: -1, acct: '' }) : '';
+  return { nome: nome || 'Compra', preco: num(f.preco), pix: f.on.pix ? num(f.pix) : 0, sj: f.on.sj ? +f.sj : 0, cjN: f.on.cj ? +f.cjn : 0, cjP: f.on.cj ? num(f.cjp) : 0, cat: f.cat || (g && catById(g).type === 'expense' && g !== 'aclass' ? g : '') };
+}
+function falta(q) { // o que ainda impede a análise
+  const f = F0(); if (!(q.preco > 0)) return 'Coloque o preço';
+  if (f.on.pix && !(q.pix > 0)) return 'Coloque o preço no Pix'; if (q.pix >= q.preco && f.on.pix) return 'O preço no Pix precisa ser menor que o preço cheio';
+  if (f.on.cj && !(q.cjP > 0)) return 'Coloque o valor da parcela com juros'; if (f.on.cj && q.cjN * q.cjP < q.preco * 0.999) return 'Confira a parcela com juros: o total dá menos que o preço';
+  return '';
+}
+// a oferta de uma compra guardada (as da primeira versão tinham só preço à vista e parcelas)
+function oferta(c) {
+  if (c.of) return Object.assign({ nome: c.nome, cat: c.cat }, c.of);
+  const t = r2((c.n || 1) * (c.parcela || 0)); return { nome: c.nome, cat: c.cat, preco: c.n > 1 && t > c.vista * 1.001 ? t : c.vista, pix: c.n > 1 && t > c.vista * 1.001 ? c.vista : 0, sj: c.n > 1 ? c.n : 0, cjN: 0, cjP: 0 };
 }
 const mesPt = v => `${umaCasa(v)} ${v >= 2 ? 'meses' : 'mês'}`;
+const pc = v => (v * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + '%';
+function curto(o, A) { // uma linha por opção
+  const { C } = A, a = o.av, min = X().mesMin;
+  const t = a.min < 0 ? 'o dinheiro que sai rápido acabaria' : o.n > 1 && a.nega ? `em ${min(a.nega.m)} faltariam ${fmt0(a.nega.falta)}` : o.n > 1 ? `cabe todos os meses, até ${X().mesAno(C.meses[o.n].m)}` : a.noRend ? 'cabe no que o D+0 rendeu' : a.cabe ? 'cabe na sobra do mês' : `deixa ${mesPt(a.min / C.G)} de gastos livres`;
+  return `${o.comJuros ? `${fmt0(o.total - aVista(A.q))} de juros · ` : ''}${t}`;
+}
+function porque(A) { // por que esta é a melhor
+  const { m, vista, ops, q } = A, outras = ops.filter(o => o !== m && o.k !== 'card'), parc = ops.filter(o => o.n > 1 && !o.comJuros), sj = parc.sort((a, b) => a.hoje - b.hoje)[0];
+  if (m.comJuros) return `São ${fmt0(m.total - aVista(q))} de juros (${pc(m.juros)} ao mês). Só compensa se não der para esperar.`;
+  if (m.k === 'card') return 'Pagar só na próxima fatura cabe melhor do que o Pix agora.';
+  if (m.n > 1) { const g = vista.hoje - m.hoje; return vista.rank < m.rank ? `À vista pesaria na sua reserva.${g < -5 ? ` Você abre mão de ${fmt0(-g)} do desconto do Pix.` : ' Sem juros, não custa nada a mais.'}` : `Sem juros, o dinheiro fica no D+0 e rende uns ${fmt0(g)} até a última parcela.`; }
+  if (!outras.length) return ''; if (!sj) return 'Assim você não paga juros.';
+  const g = sj.hoje - vista.hoje;
+  if (g > 5) return `O desconto do Pix vale ${fmt0(g)} a mais do que parcelar.${sj.juros > 0.001 ? ` Perto dele, o ${sj.n}x “sem juros” custa ${pc(sj.juros)} ao mês.` : ''}`;
+  return sj.rank < m.rank ? `Parcelar ${-g > 5 ? `renderia ${fmt0(-g)} no D+0, mas ` : ''}apertaria seus próximos meses.` : `Parcelar renderia só ${fmt0(Math.max(0, -g))}. Não compensa ter mais uma conta todo mês.`;
+}
+function detalhe(o, C) {
+  const a = o.av, min = X().mesMin;
+  if (o.n > 1) return a.min < 0 ? 'O dinheiro que sai rápido acabaria antes da última parcela.' : a.nega ? (a.nega.antes > 0.5 ? `Em ${min(a.nega.m)} já faltariam ${fmt0(a.nega.antes)}. Com a parcela, faltariam ${fmt0(a.nega.falta)}.` : `Em ${min(a.nega.m)}, passariam a faltar ${fmt0(a.nega.falta)} no mês.`) : a.nivel === 'sim' ? `A parcela cabe na sobra de todos os meses, até ${X().mesAno(C.meses[o.n].m)}.` : 'A parcela cabe na sobra dos meses, mas sua reserva está baixa para assumir uma conta fixa.';
+  const t = a.noRend ? `Cabe no que seu D+0 rendeu: dos ${fmt0(C.rend.livre)} livres, sobram ${fmt0(C.rend.livre - o.total)}.` : a.cabe ? `Cabe na sobra ${o.k === 'card' ? 'do próximo mês' : 'deste mês'}.` : `Pagas as contas que faltam, seu dinheiro livre ficaria em ${mesPt(a.min / C.G)} de gastos${a.min >= 0 && a.min < C.R && a.semCompra >= C.R ? `, menos que sua reserva de ${C.alvo}` : ''}. Sem a compra, em ${mesPt(a.semCompra / C.G)}.`;
+  return t + (a.min < 0 ? ' O dinheiro que sai rápido acabaria.' : a.nivel === 'sim' ? '' : a.semCompra < C.R ? ` Mesmo sem comprar, já é menos que sua reserva de ${C.alvo} meses.` : a.min < C.R ? (a.cabe || a.noRend ? ` Mas a reserva ficaria abaixo de ${C.alvo} meses.` : '') : ' Num mês ruim, ficaria abaixo da sua reserva.');
+}
+const minusc = o => o.k === 'vista' ? o.nome.replace('À', 'à') : 'em ' + o.nome;
 function resultado(A, C) {
-  const { q } = A, v = A.vista, p = A.parc, min = X().mesMin, cor = { sim: 'bom', aperta: 'meio', nao: 'ruim' }[A.nivel];
-  const titulo = p ? (v.nivel === p.nivel ? { sim: 'Pode, dos dois jeitos', aperta: 'Aperta, dos dois jeitos', nao: 'Melhor não, por enquanto' }[v.nivel] : `<span class="mp-${v.nivel}">À vista, ${NOTA[v.nivel]}.</span><br><span class="mp-${p.nivel}">Em ${q.n}x, ${NOTA[p.nivel]}.</span>`) : { sim: 'Pode', aperta: 'Aperta', nao: 'Melhor não, por enquanto' }[v.nivel];
-  const rv = v.noRend ? `Cabe no que seu D+0 rendeu: dos ${fmt0(C.rend.livre)} livres, sobram ${fmt0(C.rend.livre - q.vista)}.` : v.cabe ? 'Cabe na sobra deste mês.' : `Pagas as contas que faltam, seu dinheiro livre ficaria em ${mesPt(v.min / C.G)} de gastos${v.min >= 0 && v.min < C.R && v.semCompra >= C.R ? `, menos que sua reserva de ${C.alvo}` : ''}. Sem a compra, em ${mesPt(v.semCompra / C.G)}.`;
-  const porque = v.min < 0 ? ' O dinheiro que sai rápido acabaria.' : v.nivel === 'sim' ? '' : v.semCompra < C.R ? ` Mesmo sem comprar, já é menos que sua reserva de ${C.alvo} meses.` : v.min < C.R ? (v.cabe || v.noRend ? ` Mas a reserva ficaria abaixo de ${C.alvo} meses.` : '') : ' Num mês ruim, ficaria abaixo da sua reserva.';
-  const rp = !p ? '' : p.nega ? (p.nega.antes > 0.5 ? `Em ${min(p.nega.m)} já faltariam ${fmt0(p.nega.antes)}. Com a parcela, faltariam ${fmt0(p.nega.falta)}.` : `Em ${min(p.nega.m)}, passariam a faltar ${fmt0(p.nega.falta)} no mês.`) : p.nivel === 'sim' ? `Cabe na sobra de todos os meses, até ${X().mesAno(C.meses[q.n].m)}.` : 'Cabe na sobra dos meses, mas sua reserva está baixa para assumir uma conta fixa.';
-  const comp = !p ? '' : A.juros > 0.0005 ? `O parcelado tem juros de ${(A.juros * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}% ao mês: ${fmt0(q.n * q.parcela - q.vista)} a mais. ${A.ganho > 1 ? 'À vista sai melhor.' : ''}` :
-    Math.abs(A.ganho) < 5 ? 'À vista ou parcelado, a diferença de dinheiro é quase nenhuma.' : A.ganho > 0 ? `À vista você ganha ${fmt0(A.ganho)}, já contando o que o dinheiro renderia.` : `Sem juros, parcelar rende uns ${fmt0(-A.ganho)} se o dinheiro ficar no D+0. À vista só ganha com desconto acima de ${(A.descMin * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%.`;
-  return `<section class="card in-hero ${cor}" id="mpRes">${X().porco(A.nivel === 'sim')}<div class="in-sob">${esc(q.nome)}, ${fmt0(q.vista)}</div><h1><b class="mp-veredito">${titulo}</b></h1>
-    <div class="mp-op"><b>À vista</b><p>${rv}${porque}</p></div>${p ? `<div class="mp-op"><b>${q.n}x de ${fmt(q.parcela)}</b><p>${rp}</p></div>` : ''}
-    ${comp ? `<p>${comp}</p>` : ''}${A.dicas.length ? `<div class="mp-dica"><b>O que mudaria a resposta</b>${A.dicas.slice(0, 2).map(d => `<span>${d}</span>`).join('')}</div>` : ''}
+  const { q, m, ops } = A, cor = { sim: 'bom', aperta: 'meio', nao: 'ruim' }[A.nivel], so = ops.length === 1;
+  const sj = ops.filter(o => o.n > 1 && !o.comJuros), melhorSj = sj.slice().sort((a, b) => b.rank - a.rank || a.hoje - b.hoje)[0];
+  const ver = [...new Set([m, A.vista, melhorSj, sj[sj.length - 1], ops.find(o => o.comJuros)])].filter(Boolean);
+  const titulo = { sim: 'Pode', aperta: 'Aperta', nao: 'Melhor não, por enquanto' }[A.nivel];
+  return `<section class="card in-hero ${cor}" id="mpRes">${X().porco(A.nivel === 'sim')}<div class="in-sob">${esc(q.nome)}, ${fmt0(q.preco)}</div><h1><b class="mp-veredito">${titulo}</b></h1>
+    ${A.nivel === 'nao' ? `<p>${detalhe(m, C)}</p>` : `${so ? '' : `<p class="mp-melhor">${A.nivel === 'sim' ? 'O melhor jeito é' : 'Se for comprar, o melhor jeito é'} <b>${minusc(m)}</b>.</p>`}<p>${detalhe(m, C)}</p>${so || !porque(A) ? '' : `<p>${porque(A)}</p>`}`}
+    ${so ? '' : `<div class="mp-ops"><div class="in-sob">O que comparei</div>${ver.map(o => `<div class="in-cl"><span><b>${o.nome}</b>${o === m && A.nivel !== 'nao' ? ' <em>melhor</em>' : ''}<small>${curto(o, A)}</small></span><b class="mp-${o.av.nivel}">${NOTA[o.av.nivel]}</b></div>`).join('')}
+      ${sj.length > 2 ? `<p class="in-nota">Testei de 2x a ${sj.length + 1}x sem juros.</p>` : ''}</div>`}
+    ${A.dicas.length ? `<div class="mp-dica"><b>O que mudaria a resposta</b>${A.dicas.slice(0, 2).map(d => `<span>${d}</span>`).join('')}</div>` : ''}
     ${A.sobe ? `<p>📈 ${esc(A.sobe.c.name)} já está crescendo: ${fmt0(A.sobe.p)} → ${fmt0(A.sobe.r)} por mês.</p>` : ''}
     <div class="mp-dec"><button class="primary" id="cpSim">Comprei</button><button id="cpNao">Não comprei</button><button id="cpDep">Decidir depois</button></div>
     <details class="in-loja" data-abre="conta" ${(ui.abre || {}).conta ? 'open' : ''}><summary><span><b>Ver a conta</b><small>Meses, rendimento e o que considerei</small></span><b>+</b></summary>${conta(A, C)}</details></section>`;
 }
 function conta(A, C) {
-  const { q } = A, n = Math.max(3, Math.min(12, q.n > 1 ? q.n : 3));
+  const { m } = A, n = Math.max(3, Math.min(12, m.n > 1 ? m.n : 3));
   return `<div class="in-cl"><span>Você deixa de ganhar em 1 ano<small>se o valor ficasse no D+0</small></span><b>${fmt0(A.deixa)}</b></div>
     ${A.mesesRend ? `<div class="in-cl"><span>Equivale a<small>do que seu D+0 rende</small></span><b>${A.mesesRend < 1 ? 'menos de 1 mês' : mesPt(A.mesesRend)}</b></div>` : ''}
-    <h3 class="in-h3">Quanto sobra em cada mês</h3>${C.meses.slice(0, n + 1).map((x, i) => { const pg = q.n > 1 ? (i && i <= q.n ? q.parcela : 0) : i ? 0 : q.vista, d = x.res - pg;
+    <h3 class="in-h3">Quanto sobra em cada mês</h3>${C.meses.slice(0, n + 1).map((x, i) => { const pg = m.pag[i] || 0, d = x.res - pg;
       return `<div class="in-cl"><span>${ml(x.m)}<small>entra ${fmt0(x.renda)}, sai ${fmt0(x.gasta + x.p)}${pg ? ` + ${fmt0(pg)} desta compra` : ''}</small></span><b class="${d < 0 ? 'neg' : 'pos'}">${d < 0 ? '−' : '+'}${fmt0(Math.abs(d))}</b></div>`; }).join('')}
-    <p class="in-nota">${q.n > 1 ? 'Com as parcelas. ' : ''}Uso seu mês típico, a média de viagens, as parcelas que faltam e a data em que cada renda acaba. Um mês ruim custa ${fmt0(C.aperto)} a mais. Não conto com 13º, entradas avulsas nem com seus combinados.</p>`;
+    <p class="in-nota">${A.ops.length > 1 ? `Pagando ${minusc(m)}. ` : ''}Uso seu mês típico, a média de viagens, as parcelas que faltam e a data em que cada renda acaba. Um mês ruim custa ${fmt0(C.aperto)} a mais. Não conto com 13º, entradas avulsas nem com seus combinados.</p>`;
 }
 function cartaoLivre(C) {
   const r = C.rend, nomeD = C.D.map(a => a.ativo.split(' · ')[0]).join(', '), pc = (r.mes * 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 });
@@ -195,13 +242,17 @@ function historico(C) {
     ${st === 'nao' && l.length ? `<p class="in-p">Você deixou passar ${l.length > 1 ? `${l.length} compras` : '1 compra'}: <b>${fmt0(l.reduce((a, c) => a + c.vista, 0))}</b>.</p>` : ''}
     ${l.map(c => `<button class="in-cl" data-compra="${c.id}"><span>${esc(c.nome)}<small>${sub(c)}</small></span><b>${fmt0(st === 'comprei' ? total(c) : c.vista)}</b></button>`).join('') || '<p class="in-nota">Nada aqui ainda.</p>'}</section>`;
 }
+const OFERTAS = [['pix', 'Desconto no Pix'], ['sj', 'Parcela sem juros'], ['cj', 'Parcela com juros']];
+const vezes = v => Array.from({ length: 23 }, (_, i) => `<option value="${i + 2}" ${+v === i + 2 ? 'selected' : ''}>${i + 2}x</option>`).join('');
 window.viewComprar = function () {
-  const f = F0(), C = contexto(), q = pedido(), A = C && f.ver && q.vista > 0 ? analisa(q, C) : null, cs = cats('expense').filter(c => c.id !== 'aclass');
+  const f = F0(), C = contexto(), q = pedido(), A = C && f.ver && !falta(q) ? analisa(q, C) : null, cs = cats('expense').filter(c => c.id !== 'aclass');
   if (!C) return '<section class="card"><h2>Ainda não dá para responder</h2><p class="in-p">Preciso de pelo menos dois meses completos de lançamentos.</p></section>' + historico(null);
   return `<section class="card"><h1 class="in-h1">Posso comprar?</h1><div class="in-form"><label>O que é<input id="cpNome" value="${esc(f.nome)}" placeholder="Ex.: tênis" autocomplete="off"></label>
-    <div class="mp-2"><label>Preço à vista<input id="cpVista" inputmode="decimal" value="${esc(f.vista)}" placeholder="0,00" autocomplete="off"></label>
-    <label>Parcelas<select id="cpN">${Array.from({ length: 24 }, (_, i) => `<option value="${i + 1}" ${+f.n === i + 1 ? 'selected' : ''}>${i ? `${i + 1}x` : 'só à vista'}</option>`).join('')}</select></label></div>
-    ${+f.n > 1 ? `<label>Valor de cada parcela<input id="cpParc" inputmode="decimal" value="${esc(f.parcela)}" placeholder="${q.vista ? txt(r2(q.vista / q.n)) + ' (sem juros)' : 'vazio = sem juros'}" autocomplete="off"></label>` : ''}
+    <label>Preço<input id="cpPreco" inputmode="decimal" value="${esc(f.preco)}" placeholder="0,00" autocomplete="off"></label>
+    <div class="mp-of"><b>O site oferece</b><small>Marque tudo o que tiver. Eu escolho o melhor jeito.</small><div class="mp-chips">${OFERTAS.map(([k, t]) => `<button type="button" data-of="${k}" aria-pressed="${!!f.on[k]}" class="${f.on[k] ? 'on' : ''}">${f.on[k] ? '✓ ' : ''}${t}</button>`).join('')}</div></div>
+    ${f.on.pix ? `<label>Preço no Pix<input id="cpPix" inputmode="decimal" value="${esc(f.pix)}" placeholder="0,00" autocomplete="off"></label>` : ''}
+    ${f.on.sj ? `<label>Sem juros em até<select id="cpSj">${vezes(f.sj)}</select></label>` : ''}
+    ${f.on.cj ? `<div class="mp-2"><label>Com juros em<select id="cpCjn">${vezes(f.cjn)}</select></label><label>Valor da parcela<input id="cpCjp" inputmode="decimal" value="${esc(f.cjp)}" placeholder="0,00" autocomplete="off"></label></div>` : ''}
     ${A ? `<label>Categoria<select id="cpCat"><option value="">não sei</option>${cs.map(c => `<option value="${c.id}" ${c.id === q.cat ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>` : ''}
     <button class="primary" id="cpVer">${A ? 'Analisar de novo' : 'Analisar'}</button></div></section>${A ? resultado(A, C) : ''}${cartaoLivre(C)}${historico(C)}`;
 };
@@ -209,20 +260,21 @@ window.viewComprar = function () {
 // ---------------------------------------------------------------- ações
 function decidir(st, extra) {
   const q = pedido(), C = contexto(), id = F0().id, velha = id && (state.compras || {})[id];
-  const c = Object.assign({ id: id || 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) }, velha, q, { st, dia: hojeISO(), nivel: analisa(q, C).nivel }, extra); if (st !== 'comprei') { delete c.como; delete c.rend; }
+  const { m } = analisa(q, C), nivel = analisa(q, C).nivel, base = { nome: q.nome, cat: q.cat, vista: aVista(q), n: m.n, parcela: m.parcela, of: { preco: q.preco, pix: q.pix, sj: q.sj, cjN: q.cjN, cjP: q.cjP } };
+  const c = Object.assign({ id: id || 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) }, velha, base, { st, dia: hojeISO(), nivel }, extra); if (st !== 'comprei') { delete c.como; delete c.rend; }
   grava(c); ui.compra = null; ui.compraAba = st; X().refaz(); scrollTo(0, 0); return c;
 }
 function folhaComprei(q, feito) {
-  const r = rendimento(), livre = Math.floor(r.livre);
-  const { f, fecha } = X().folha('Comprei', esc(q.nome), `<div class="in-form">${q.n > 1 ? `<label>Como pagou<select id="fcComo"><option value="vista">à vista</option><option value="parc">${q.n}x de ${fmt(q.parcela)}</option></select></label>` : ''}
-    <label id="fcL">Quanto pagou<input id="fcV" inputmode="decimal" value="${txt(q.vista)}" autocomplete="off"></label><label>Quando<input type="date" id="fcD" value="${hojeISO()}" max="${hojeISO()}"></label>
-    ${livre >= 1 ? `<label class="mp-ck"><input type="checkbox" id="fcR" ${q.vista <= livre ? 'checked' : ''}> Usar o rendimento do D+0 (${fmt0(livre)} livres)</label>` : ''}
+  const r = rendimento(), livre = Math.floor(r.livre), C = contexto(), ops = opcoes(q), melhor = C ? analisa(q, C).m.k : 'vista', op = () => ops.find(o => o.k === (s ? s.value : 'vista'));
+  const { f, fecha } = X().folha('Comprei', esc(q.nome), `<div class="in-form">${ops.length > 1 ? `<label>Como pagou<select id="fcComo">${ops.map(o => `<option value="${o.k}" ${o.k === melhor ? 'selected' : ''}>${o.nome}${o.comJuros ? ' com juros' : ''}</option>`).join('')}</select></label>` : ''}
+    <label id="fcL">Quanto pagou<input id="fcV" inputmode="decimal" autocomplete="off"></label><label>Quando<input type="date" id="fcD" value="${hojeISO()}" max="${hojeISO()}"></label>
+    ${livre >= 1 ? `<label class="mp-ck"><input type="checkbox" id="fcR"> Usar o rendimento do D+0 (${fmt0(livre)} livres)</label>` : ''}
     <small>Esse dinheiro fica reservado até a compra aparecer no banco.</small><button class="primary" id="fcOk">Salvar</button></div>`);
-  const s = f.querySelector('#fcComo'), v = f.querySelector('#fcV'), L = f.querySelector('#fcL'); if (s) s.onchange = () => { L.style.display = s.value === 'parc' ? 'none' : ''; };
+  const s = f.querySelector('#fcComo'), v = f.querySelector('#fcV'), L = f.querySelector('#fcL'), k = f.querySelector('#fcR');
+  const troca = () => { const o = op(); L.style.display = o.n > 1 ? 'none' : ''; v.value = txt(o.total); if (k) k.checked = o.total <= livre; }; troca(); if (s) s.onchange = troca;
   f.querySelector('#fcOk').onclick = () => {
-    const como = s ? s.value : 'vista', vista = como === 'vista' ? num(v.value) : q.vista, dia = f.querySelector('#fcD').value || hojeISO(); if (!(vista > 0)) { toast('Coloque quanto pagou'); return; }
-    const k = f.querySelector('#fcR'), tot = como === 'parc' ? q.parcela * q.n : vista; fecha();
-    feito({ como, vista, dia, saiu: false, tx: '', nao: [], rend: k && k.checked ? r2(Math.min(r.livre, tot)) : 0 }); toast('Anotado 🐷');
+    const o = op(), parc = o.n > 1, vista = parc ? aVista(q) : num(v.value), dia = f.querySelector('#fcD').value || hojeISO(); if (!(vista > 0)) { toast('Coloque quanto pagou'); return; } fecha();
+    feito({ como: parc ? 'parc' : 'vista', vista, n: o.n, parcela: o.parcela, dia, saiu: false, tx: '', nao: [], rend: k && k.checked ? r2(Math.min(r.livre, parc ? o.total : vista)) : 0 }); toast('Anotado 🐷');
   };
 }
 function abrir(id) {
@@ -233,14 +285,15 @@ function abrir(id) {
   const em = (i, fn) => { const x = f.querySelector('#' + i); if (x) x.onclick = fn; }, muda = (o, m) => { fecha(); grava(Object.assign({}, state.compras[id], o)); X().refaz(); if (m) toast(m); };
   em('faE', () => muda({ tx: t.id }, 'Ligada à cobrança')); em('faN', () => muda({ tx: '', nao: [...(c.nao || []), t.id] })); em('faS', () => muda({ saiu: true }, 'O dinheiro não está mais reservado'));
   em('faX', () => { ui.compraAba = 'nao'; const o = { st: 'nao', dia: hojeISO(), rend: 0, tx: '', saiu: false, como: '' }; muda(o, 'Dinheiro liberado'); });
-  em('faC', () => { fecha(); folhaComprei(c, x => { ui.compraAba = 'comprei'; grava(Object.assign({}, state.compras[id], x, { st: 'comprei' })); X().refaz(); }); });
-  em('faA', () => { fecha(); ui.compra = { id, nome: c.nome, vista: txt(c.vista), n: String(c.n || 1), parcela: c.n > 1 ? txt(c.parcela) : '', cat: c.cat || '', ver: true }; X().refaz(); scrollTo(0, 0); });
+  em('faC', () => { fecha(); folhaComprei(oferta(c), x => { ui.compraAba = 'comprei'; grava(Object.assign({}, state.compras[id], x, { st: 'comprei' })); X().refaz(); }); });
+  em('faA', () => { fecha(); const o = oferta(c); ui.compra = { id, nome: c.nome, preco: txt(o.preco), pix: txt(o.pix), sj: String(o.sj || 10), cjn: String(o.cjN || 12), cjp: txt(o.cjP), on: { pix: o.pix > 0, sj: o.sj > 1, cj: o.cjN > 1 }, cat: c.cat || '', ver: true }; X().refaz(); scrollTo(0, 0); });
   em('faD', () => { if (confirm(`Apagar ${c.nome} da lista?`)) muda({ st: 'x' }); });
 }
 window.ligarComprar = function () {
   const el = id => document.getElementById(id), f = F0(), le = (id, k) => { if (el(id)) el(id).oninput = () => { f[k] = el(id).value; }; };
-  le('cpNome', 'nome'); le('cpVista', 'vista'); le('cpParc', 'parcela'); if (el('cpN')) el('cpN').onchange = () => { f.n = el('cpN').value; if (+f.n < 2) f.parcela = ''; X().refaz(); }; if (el('cpCat')) el('cpCat').onchange = () => { f.cat = el('cpCat').value; X().refaz(); };
-  if (el('cpVer')) el('cpVer').onclick = () => { if (!(num(f.vista) > 0)) { toast('Coloque o preço à vista'); return; } f.ver = true; X().refaz(); if (el('mpRes')) scrollTo({ top: el('mpRes').getBoundingClientRect().top + scrollY - 90, behavior: 'smooth' }); };
+  le('cpNome', 'nome'); le('cpPreco', 'preco'); le('cpPix', 'pix'); le('cpCjp', 'cjp'); const sel = (id, k) => { if (el(id)) el(id).onchange = () => { f[k] = el(id).value; if (f.ver) X().refaz(); }; }; sel('cpSj', 'sj'); sel('cpCjn', 'cjn'); sel('cpCat', 'cat');
+  document.querySelectorAll('[data-of]').forEach(b => b.onclick = () => { f.on[b.dataset.of] = !f.on[b.dataset.of]; X().refaz(); });
+  if (el('cpVer')) el('cpVer').onclick = () => { const e = falta(pedido()); if (e) { toast(e); return; } f.ver = true; X().refaz(); if (el('mpRes')) scrollTo({ top: el('mpRes').getBoundingClientRect().top + scrollY - 90, behavior: 'smooth' }); };
   if (el('cpSim')) el('cpSim').onclick = () => folhaComprei(pedido(), x => decidir('comprei', x));
   if (el('cpNao')) el('cpNao').onclick = () => { decidir('nao'); toast('Anotado 🐷'); }; if (el('cpDep')) el('cpDep').onclick = () => { decidir('pensando'); toast('Guardei para depois. O dinheiro não fica reservado'); };
   document.querySelectorAll('[data-abre]').forEach(d => d.ontoggle = () => { (ui.abre || (ui.abre = {}))[d.dataset.abre] = d.open; });
@@ -250,5 +303,5 @@ window.ligarComprar = function () {
     const { f, fecha } = X().folha('O que é D+0', 'dinheiro que sai no mesmo dia', l.length ? `<div class="in-form">${l.map(a => `<label class="mp-ck"><input type="checkbox" value="${esc(a.cod)}" ${D.includes(a.cod) ? 'checked' : ''}> <span>${esc(a.ativo.split(' · ')[0])}<small>${fmt0(a.v)}</small></span></label>`).join('')}<button class="primary" id="fdOk">Salvar</button></div>` : '<p class="in-p">Sincronize para eu ler seus investimentos.</p>');
     if (l.length) f.querySelector('#fdOk').onclick = () => { state.settings.d0 = [...f.querySelectorAll('input:checked')].map(i => i.value); guardarCotas(); save(); fecha(); X().refaz(); }; };
 };
-window.MP_COMPRAR = { contexto, analisa, avalia, ligacoes, prometido, rendimento, juros, valorHoje, num, lista };
+window.MP_COMPRAR = { contexto, analisa, opcoes, oferta, avalia, ligacoes, prometido, rendimento, juros, valorHoje, num, lista };
 })();

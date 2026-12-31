@@ -29,6 +29,7 @@ O banco decide **quais** lançamentos existem; o app guarda por cima só o que �
 `comprar.js` simula uma compra mês a mês: renda (com a data em que cada fonte acaba), mês típico, parcelas que faltam e dinheiro que sai rápido (contas + investimentos marcados como D+0).
 
 - **Sim**: a reserva mínima (`state.settings.reservaMeses`, 6 meses por padrão) continua de pé, ou a compra cabe na sobra e metade da reserva fica de pé, mesmo num mês ruim. **Aperta** e **melhor não** são os casos abaixo disso.
+- **O melhor jeito**: você marca o que o site oferece (desconto no Pix, sem juros em até N vezes, com juros) e o app testa cada possibilidade. Ganha a que menos pesa; no empate, a mais barata em dinheiro de hoje, contando o que o D+0 renderia. Ganho de poucos reais não vira parcela, e pagar juros é sempre a última opção.
 - **Suas compras** (`state.compras`): "comprei" reserva o valor até a cobrança aparecer no banco; depois ele conta pelo extrato ou pela fatura. "Não comprei" e "a decidir" não reservam nada.
 - **Rendimento do D+0** (`state.cotas`): medido pelo valor da cota a cada leitura, já sem imposto. Cada real rendido paga uma compra só.
 - Comprar conta como gasto, venha o dinheiro de onde vier. A lista não muda a renda, o gasto nem a sobra.
