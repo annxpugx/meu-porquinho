@@ -267,10 +267,18 @@ function abrirTend(id) {
     ${historico(id, T)}${parte('O que aumentou', L.filter(y => y.d > 0))}${parte('O que diminuiu', L.filter(y => y.d < 0))}<button class="mp-vertodas" id="inMes">ver os gastos de ${mesMin(ult)}</button>`);
   f.querySelector('#inMes').onclick = () => { fecha(); abrirCat(id, ult); };
 }
+// conta paga no fim do mês: de que mês ela é, com um toque para trocar
+function doMes(t) {
+  if (!contaPodeMudar(t) || (!t.mesPago && (+t.date.slice(8, 10) < 20 || t.month !== t.date.slice(0, 7)))) return '';
+  return `${t.mesPago ? `<br>conta de ${mesAno(t.month)}` : ''}<br><button class="in-conta-mes" data-conta="${esc(t.id)}">${t.mesPago ? `passar para ${mesMin(t.mesPago)}` : `é conta de ${mesMin(addMonth(t.month, 1))}`}</button>`;
+}
 function abrirCat(id, m) { // agrupado por loja: "Uber, 14 vezes" diz mais que 14 linhas
   const c = catById(id), l = txsCat(m, id), dia = d => d.slice(8, 10) + '/' + d.slice(5, 7);
   const { f, fecha } = folha(`${c.name} · ${mesMin(m)}`, fmt0(gasto(summ(m), id)), historico(id, tendencias()) + lojas(l).map(g => `<details class="in-loja"><summary><span><b>${esc(g.nome)}</b><small>${g.n > 1 ? `${g.n} vezes` : dia(g.l[0].date)}</small></span><b>${fmt(g.v)}</b></summary>
-    ${g.l.sort((a, b) => b.date.localeCompare(a.date)).map(t => `<div class="mp-fitem"><div class="mp-fsub">${dia(t.date)} · ${esc(acctById(t.acct).name)}${t.inst ? ` · parcela ${t.inst.n} de ${t.inst.t}` : ''}</div><div class="mp-fval">${fmt(-t.amount)}</div></div>`).join('')}</details>`).join('') + '<button class="mp-vertodas" id="inCorr">corrigir categorias</button>');
+    ${g.l.sort((a, b) => b.date.localeCompare(a.date)).map(t => `<div class="mp-fitem"><div class="mp-fsub">${dia(t.date)} · ${esc(acctById(t.acct).name)}${t.inst ? ` · parcela ${t.inst.n} de ${t.inst.t}` : ''}${doMes(t)}</div><div class="mp-fval">${fmt(-t.amount)}</div></div>`).join('')}</details>`).join('') + '<button class="mp-vertodas" id="inCorr">corrigir categorias</button>');
+  f.querySelectorAll('[data-conta]').forEach(b => b.onclick = () => {
+    const t = state.txs.find(y => y.id === b.dataset.conta), prox = !t.mesPago; t.contaDe = prox ? 'prox' : 'mesmo'; save(); fecha(); refaz(); toast('Agora conta em ' + mesAno(t.month));
+  });
   f.querySelector('#inCorr').onclick = () => { fecha(); ir('lanc', { month: m, cat: id }); };
 }
 function editarFonte(id) {

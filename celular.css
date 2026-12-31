@@ -294,3 +294,4 @@
   .in-hist em { font-style: normal; font-size: 10px; display: block; height: 14px; } .in-hist .in-col { height: 80px; } .in-hist .in-col i { width: 14px; }
   .in-h3 { font-size: 15px; margin: 14px 0 2px; color: #5a3f63; } #mpFolha .in-cl { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 9px 0; border-bottom: 1px solid #f6e4ee; font-size: 15px; } #mpFolha .in-cl small { display: block; font-size: 13px; color: #7d6a84; }
 }
+.in-conta-mes { border: 0; background: none; box-shadow: none; color: #c23c6e; font: inherit; font-size: 13px; font-weight: 700; text-decoration: underline; padding: 8px 0; min-height: 40px; }

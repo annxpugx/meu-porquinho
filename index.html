@@ -222,7 +222,7 @@ th.sortable{cursor:pointer;user-select:none;white-space:nowrap}th.sortable:hover
   font-size:13px;font-weight:700;box-shadow:0 6px 18px #e79ab944;transition:opacity .4s,transform .4s;max-width:70vw}
 #mpStatus.some{opacity:0;transform:translateY(10px);pointer-events:none}
 </style>
-<link rel="stylesheet" href="celular.css?v=e8a05c72">
+<link rel="stylesheet" href="celular.css?v=f29d1b84">
 </head>
 <body>
 <div id="splash"><div class="porco">🐷</div><div class="sombra"></div><b>Meu Porquinho</b><div class="pts"><i></i><i></i><i></i></div></div>
@@ -245,7 +245,7 @@ th.sortable{cursor:pointer;user-select:none;white-space:nowrap}th.sortable:hover
 <main id="app"></main>
 <div id="modal"><div class="box" id="modalBox"></div></div>
 <div id="toast"></div>
-<script src="leitor.js?v=e8a05c72"></script>
+<script src="leitor.js?v=f29d1b84"></script>
 <script>
 'use strict';
 // ====================== Configuração padrão ======================
@@ -350,7 +350,7 @@ const MODO_COPIA=/[?&]copia=1/.test(location.search);
 function load(){try{const s=MODO_COPIA?(window.ESTADO_APP?JSON.parse(JSON.stringify(window.ESTADO_APP)):null):JSON.parse(localStorage.getItem(STORE));if(s&&s.v){if(!s.theme2){const nb=blank();s.categories.forEach(c=>{const d=nb.categories.find(x=>x.id===c.id);if(d)c.color=d.color;});s.theme2=true;}if(!s.settings.bolsaBB)s.settings.bolsaBB={on:true,values:'2000 100'};if(!s.categories.some(c=>c.id==='faxina'))s.categories.splice(s.categories.findIndex(c=>c.id==='contas')+1,0,{id:'faxina',name:'Faxina e limpeza',type:'expense',ess:false,color:'#4fb0c6'});if(!s.categories.some(c=>c.id==='extra'))s.categories.splice(s.categories.length-1,0,{id:'extra',name:'Gastos extraordinários (fora da média)',type:'expense',ess:false,color:'#8a8f9c'});return s;}}catch(e){}return blank();}
 let state=load();
 let cache=null;
-function save(){cache=null;if(MODO_COPIA)return;localStorage.setItem(STORE,JSON.stringify(state));if(typeof agendarCopiaCelular==='function')agendarCopiaCelular();try{sincAgendar();}catch(e){}}
+function save(){cache=null;if(MODO_COPIA)return;applyContasShift();localStorage.setItem(STORE,JSON.stringify(state));if(typeof agendarCopiaCelular==='function')agendarCopiaCelular();try{sincAgendar();}catch(e){}}
 const ui={tab:(location.hash||'#mes').slice(1),month:null,f:{month:'',acct:'',cat:'',q:''},imp:{acct:'btg'}};
 
 // ====================== Utilidades ======================
@@ -441,6 +441,32 @@ function applySalaryShift(){
     const want=on&&isSal&&day>=20&&base===t.date.slice(0,7)?addMonth(base,1):base;
     if(t.month!==want){if(want!==base)t.monthOrig=base;else delete t.monthOrig;t.month=want;n++;}
     else if(want===base&&t.monthOrig)delete t.monthOrig;
+  }
+  return n;
+}
+// Contas da casa pagas no fim do mês são do mês seguinte, junto com o salário que já conta para ele.
+// "Fim do mês": do dia em que o salário caiu (a partir do dia 20) ou do dia 25, o que vier antes. Só conta corrente: no cartão vale a fatura.
+// t.mesPago guarda o mês original; t.contaDe ('prox' ou 'mesmo') é a sua escolha à mão e vale mais que a regra.
+const CONTAS_CASA=new Set(['moradia','contas']);
+const mesSemRegra=t=>t.mesPago||t.month;
+const contaPodeMudar=t=>t.amount<0&&!t.inst&&catById(t.cat).type==='expense'&&acctById(t.acct).kind!=='card';
+function applyContasShift(){
+  const on=state.settings.salaryNext!==false,sal={},G={};let n=0;
+  for(const t of state.txs)if(t.amount>0&&(t.cat==='salario'||/^Salário/.test(t.desc))&&+t.date.slice(8,10)>=20){const m=t.date.slice(0,7);if(!sal[m]||t.date<sal[m])sal[m]=t.date;}
+  const fim=t=>{const m=t.date.slice(0,7),d=m+'-25';return t.date>=(sal[m]&&sal[m]<d?sal[m]:d);};
+  const muda=(t,want)=>{const base=mesSemRegra(t);if(t.month!==want)n++;t.month=want;if(want!==base)t.mesPago=base;else delete t.mesPago;};
+  for(const t of state.txs){
+    if(!contaPodeMudar(t)||mesSemRegra(t)!==t.date.slice(0,7)){if(t.mesPago)muda(t,t.mesPago);continue;}
+    if(t.contaDe)muda(t,t.contaDe==='prox'?addMonth(mesSemRegra(t),1):mesSemRegra(t));
+    else if(on&&CONTAS_CASA.has(t.cat)){const k=t.cat+'|'+recKey(t.desc);(G[k]||(G[k]=[])).push(t);}
+    else if(t.mesPago)muda(t,t.mesPago);
+  }
+  for(const l of Object.values(G)){
+    l.sort((a,b)=>a.date.localeCompare(b.date));const cedo=new Set(l.filter(t=>!fim(t)).map(mesSemRegra)),tem=new Set(cedo);
+    for(const t of l){const m=mesSemRegra(t),px=addMonth(m,1);
+      // atrasada: o mês dela está sem essa conta e o seguinte já tem a própria
+      const vai=fim(t)&&!(!tem.has(m)&&cedo.has(px));
+      muda(t,vai?px:m);tem.add(t.month);}
   }
   return n;
 }
@@ -635,6 +661,7 @@ function reapplyRules(){let n=0;for(const t of state.txs){if(t.locked)continue;i
 // ====================== Agregações ======================
 function index(){
   if(cache)return cache;
+  applyContasShift();
   const by={};for(const t of state.txs)(by[t.month]||(by[t.month]=[])).push(t);
   cache={by,months:Object.keys(by).sort(),summ:{}};return cache;
 }
@@ -856,7 +883,7 @@ function viewTx(){
     <button class="small danger" id="delFilt">Apagar os filtrados</button></div></div>
   <div class="card"><table class="tx"><tr><th>Data</th><th>Mês</th><th>Conta</th><th>Descrição</th><th>Categoria</th><th class="num">Valor</th><th></th></tr>
   ${shown.map(t=>`<tr data-id="${esc(t.id)}"><td>${t.date.slice(8,10)}/${t.date.slice(5,7)}/${t.date.slice(2,4)}</td><td class="muted">${ml(t.month)}</td><td class="muted" style="font-size:12.5px">${esc(acctById(t.acct).name)}</td>
-    <td class="desc">${esc(t.desc)}${t.inst?`<span class="tag">parcela ${t.inst.n}/${t.inst.t}</span>`:''}${t.trip?`<span class="tag" style="background:#e7f3ff;color:#3f7fd6">✈️ ${esc(t.trip)}</span>`:''}${t.locked?'':'<span class="tag" title="categoria automática">auto</span>'}</td>
+    <td class="desc">${esc(t.desc)}${t.inst?`<span class="tag">parcela ${t.inst.n}/${t.inst.t}</span>`:''}${t.trip?`<span class="tag" style="background:#e7f3ff;color:#3f7fd6">✈️ ${esc(t.trip)}</span>`:''}${t.mesPago?`<span class="tag">conta de ${ml(t.month)}</span>`:''}${t.locked?'':'<span class="tag" title="categoria automática">auto</span>'}</td>
     <td><select class="cSel">${catOptions(t.cat)}</select></td><td class="num ${t.amount<0?'neg':'pos'}">${fmt(t.amount)}</td><td style="white-space:nowrap">${t.amount<0?`<button class="small tvBtn${t.trip?' on':''}" title="${t.trip?'trocar ou tirar da viagem':'ligar a uma viagem'}">✈️</button>`:''}<button class="small del" title="Apagar">✕</button></td></tr>`).join('')}
   </table>${list.length>shown.length?`<p class="muted">Mostrando 400 de ${list.length}. Use os filtros para refinar.</p>`:''}</div>`;
 }
@@ -1369,7 +1396,8 @@ const sincAparelho=()=>window.MP_APARELHO||'computador';
 const sj=x=>x===undefined?'':JSON.stringify(x,(k,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.keys(v).sort().reduce((o,kk)=>(o[kk]=v[kk],o),{}):v);
 function sincFoto(){
   const e={};
-  for(const t of state.txs)if(!t.demo)e['tx:'+t.id]=t;
+  for(const t of state.txs)if(!t.demo){ // o mês das contas é recalculado em cada aparelho: na sincronização vai o original
+    if(t.mesPago){const o={...t,month:t.mesPago};delete o.mesPago;e['tx:'+t.id]=o;}else e['tx:'+t.id]=t;}
   for(const x of state.settings.trips||[])if(x&&x.name)e['trip:'+x.name]=x;
   for(const k of Object.keys(state))if(!SINC_FORA.has(k))e['k:'+k]=state[k];
   for(const k of Object.keys(state.settings||{}))if(!SINC_FORA_SET.has(k))e['s:'+k]=state.settings[k];
@@ -1842,7 +1870,7 @@ function viewConfig(){
    <div class="row"><input type="password" id="apiKey" placeholder="sk-ant-..." style="flex:1;min-width:260px" value="${state.settings.apiKey?'••••••••••••':''}" autocomplete="off"><button id="apiSave">Salvar chave</button>${state.settings.apiKey?'<button class="danger" id="apiDel">Remover chave</button>':''}</div>
    ${state.settings.apiKey?'<p class="muted" style="font-size:12px;margin:8px 0 0">✅ Chave salva.</p>':''}</div>
   <div class="card"><h2>💼 Salário</h2><p class="hint">Seu salário cai no último dia útil do mês e é a renda do mês seguinte (o de 30/11 é renda de dezembro). Com a opção ligada, todo crédito de salário a partir do dia 20 conta no mês seguinte, inclusive o 13º.</p>
-   <label><input type="checkbox" id="salNext" ${state.settings.salaryNext!==false?'checked':''}> Salário do fim do mês conta como renda do mês seguinte</label></div>
+   <label><input type="checkbox" id="salNext" ${state.settings.salaryNext!==false?'checked':''}> Salário e contas da casa do fim do mês contam no mês seguinte</label></div>
   <div class="card"><h2>Bolsa do mestrado</h2><p class="hint">A bolsa cai no Banco do Brasil e você transfere para outra conta. Com esta opção ligada, o PIX com seu nome vindo do BB (ou com um dos valores abaixo) conta como <b>Bolsa</b> na conta onde chega — e o que entra no próprio BB é ignorado, para não contar duas vezes. Assim importar o extrato do BB é opcional.</p>
    <div class="row"><label><input type="checkbox" id="bbOn" ${state.settings.bolsaBB.on?'checked':''}> Bolsa chega por transferência do BB</label>
    <label>Valores das transferências <input id="bbVals" value="${esc(state.settings.bolsaBB.values)}" style="width:140px" title="separe com espaço"></label><button id="bbSave">Salvar e reaplicar</button></div></div>
@@ -2102,7 +2130,7 @@ render();
 {const sp=document.getElementById('splash');if(sp){sp.classList.add('sai');setTimeout(()=>sp.remove(),400);}}
 setTimeout(()=>{if(window.MP_APARELHO==='celular'){if(sincLigado())sincAlteracoes(true);}else sincTudoAbrir();},250);
 </script>
-<script src="celular.js?v=e8a05c72"></script>
-<script src="inicio.js?v=e8a05c72"></script>
+<script src="celular.js?v=f29d1b84"></script>
+<script src="inicio.js?v=f29d1b84"></script>
 </body>
 </html>
