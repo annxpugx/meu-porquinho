@@ -112,6 +112,9 @@ function protegeFalhas(dados, anterior) {
   if (falhas.length && falhas.length === dados.itens.length) throw new Error(falhas.map(it => nome(it) + ': ' + it.falha).join(' · '));
   dados.itens = dados.itens.map(it => {
     if (!it.falha) {
+      // sem a lista de faturas, as compras do cartão iriam para o mês errado: vale a última que veio
+      const velho = ((anterior || {}).itens || []).find(x => x.id === it.id) || {};
+      for (const c of it.contas || []) if (c.type === 'CREDIT' && !(c.faturas || []).length) c.faturas = ((velho.contas || []).find(x => x.id === c.id) || {}).faturas || [];
       if (it.erro || it.status === 'LOGIN_ERROR') avisos.push(nome(it) + ': a conexão precisa ser renovada no Meu Pluggy');
       return it;
     }
@@ -153,7 +156,10 @@ async function aplicar(dados, hist) {
   const r = LeitorPluggy.ler(dados, hist, base, cfg);
   base.idsAnteriores = r.idsAtuais; base.removidos = r.removidos; base.invest = r.D.investimentos;
   await kvSet('base', base);
+  if (window.guardarCopia) await guardarCopia('antes de sincronizar');
+  if (window.lerBanco) await lerBanco(dados, hist, r.D, cfg.contas);
   window.DADOS_EXTRATOS = r.D; mergeExtratos(); window.DADOS_EXTRATOS = null;
+  if (window.conciliar && conciliar()) save();
   P.info.logs = r.logs; P.info.resumo = resumoConexoes(dados, cfg.contas); jset(K.info, P.info);
   return r;
 }
@@ -188,6 +194,7 @@ async function importarPacote(arquivo) {
 // ---------------------------------------------------------------- telas
 function aviso(m) { P.erro = m; if (typeof render === 'function') { ui.tab = 'importar'; location.hash = 'importar'; render(); } }
 const dt = x => x ? new Date(x).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '—';
+window.MP_DADOS = { kvGet, kvSet, aplicar };
 window.pluggyCard = function () {
   const T = '🔗 Seus bancos pela Pluggy', I = P.info, con = conectado(), c = chaves();
   const cx = (I.resumo || []).map(c => `<div style="margin:8px 0"><b>${esc(c.conector || 'Conexão')}</b> <span class="tag ${c.erro ? '' : 'ess'}">${esc(c.erro ? String(c.erro) : (c.status === 'UPDATED' ? 'atualizado' : (c.status || 'ok')))}</span>

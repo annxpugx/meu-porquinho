@@ -247,7 +247,7 @@ function viewFuturo() {
 
 // ---------------------------------------------------------------- Mais
 const MAIS = [['futuro', '🔮', 'Futuro', 'A conta quando a pensão acabar'], ['parcelas', '📆', 'Parcelas', 'O que falta pagar e até quando'], ['recorrentes', '🔁', 'Assinaturas e fixos', 'O que se repete todo mês'],
-  ['invest', '🌱', 'Investimentos', 'Quanto tem e quanto rendeu'], ['viagens', '✈️', 'Viagens', 'Quanto custou cada uma'], ['mes', '🌸', 'Mês detalhado', 'Saldos das contas e tabelas'], ['ano', '📅', '12 meses', 'Renda e gastos mês a mês'], ['importar', '🔗', 'Bancos', 'Conexões e sincronização']];
+  ['invest', '🌱', 'Investimentos', 'Quanto tem e quanto rendeu'], ['viagens', '✈️', 'Viagens', 'Quanto custou cada uma'], ['mes', '🌸', 'Mês detalhado', 'Saldos das contas e tabelas'], ['ano', '📅', '12 meses', 'Renda e gastos mês a mês'], ['conferir', '🔎', 'Conferência', 'O app bate com o banco?'], ['importar', '🔗', 'Bancos', 'Conexões e sincronização']];
 const viewMais = () => `<section class="card in-mais">${MAIS.map(([t, i, n, d]) => `<button class="in-lin" data-ir="${t}"><span class="in-ic">${i}</span><span class="in-tx"><b>${n}</b><small>${d}</small></span><span class="in-vl">›</span></button>`).join('')}</section>`;
 
 // ---------------------------------------------------------------- folhas (sobem de baixo)
@@ -295,11 +295,12 @@ function editarFonte(id) {
 }
 
 // ---------------------------------------------------------------- navegação
-const TELAS = { inicio: viewInicio, gastos: viewGastos, futuro: viewFuturo, mais: viewMais };
+const TELAS = { conferir: () => window.viewConferir(), inicio: viewInicio, gastos: viewGastos, futuro: viewFuturo, mais: viewMais };
 const NAV = [['inicio', '🐷', 'Início'], ['gastos', '🛍️', 'Gastos'], ['lanc', '📒', 'Lançamentos'], ['mais', '☰', 'Mais']];
 el('nav').insertAdjacentHTML('afterbegin', NAV.map(([t, i, n]) => `<button class="in-nav" data-tab="${t}"><span class="ni">${i}</span><span class="nl">${n}</span></button>`).join(''));
 const todos = (s, f) => document.querySelectorAll('#app ' + s).forEach(b => b.onclick = () => f(b.dataset, b));
 function ligar() {
+  if (ui.tab === 'conferir') ligarConferir();
   todos('[data-tend]', d => abrirTend(d.tend)); todos('[data-vermes]', d => { ui.gm = d.vermes; todas = false; ir('gastos'); });
   if (el('inIguais')) el('inIguais').onclick = () => { verIguais = !verIguais; refaz(); };
   todos('[data-ir]', d => ir(d.ir)); todos('[data-cat]', d => abrirCat(d.cat, d.m)); todos('[data-mes]', d => { ui.gm = d.mes; todas = false; refaz(); });

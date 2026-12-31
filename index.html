@@ -222,7 +222,7 @@ th.sortable{cursor:pointer;user-select:none;white-space:nowrap}th.sortable:hover
   font-size:13px;font-weight:700;box-shadow:0 6px 18px #e79ab944;transition:opacity .4s,transform .4s;max-width:70vw}
 #mpStatus.some{opacity:0;transform:translateY(10px);pointer-events:none}
 </style>
-<link rel="stylesheet" href="celular.css?v=b48d71f6">
+<link rel="stylesheet" href="celular.css?v=c59e82a7">
 </head>
 <body>
 <div id="splash"><div class="porco">🐷</div><div class="sombra"></div><b>Meu Porquinho</b><div class="pts"><i></i><i></i><i></i></div></div>
@@ -245,7 +245,7 @@ th.sortable{cursor:pointer;user-select:none;white-space:nowrap}th.sortable:hover
 <main id="app"></main>
 <div id="modal"><div class="box" id="modalBox"></div></div>
 <div id="toast"></div>
-<script src="leitor.js?v=b48d71f6"></script>
+<script src="leitor.js?v=c59e82a7"></script>
 <script>
 'use strict';
 // ====================== Configuração padrão ======================
@@ -921,7 +921,7 @@ bind.lanc=()=>{
 };
 // apagado à mão fica apagado: sem esta lista, o leitor traria o lançamento de volta na próxima sincronização
 function apagarTx(t){state.txs=state.txs.filter(x=>x!==t);state.apagados=[...new Set([...(state.apagados||[]),t.id])];save();}
-function semApagados(l){const A=new Set(state.apagados||[]);return A.size?l.filter(t=>!A.has(t.id)):l;}
+function semApagados(l){const A=new Set(state.apagados||[]),M=state.mesmos||{};return A.size?l.filter(t=>!A.has(t.id)&&!A.has(M[t.id])):l;}
 function suggestRule(t){
   const key=descKey(t.desc);const dir=t.amount<0?'out':'in';
   const count=k=>{const kk=normRule(k);return state.txs.filter(x=>x!==t&&!x.locked&&(x.amount<0?'out':'in')===dir&&(' '+norm(x.desc)+' ').includes(kk)&&x.cat!==t.cat).length;};
@@ -1433,7 +1433,8 @@ function sincJunta(L,B,R,lem,preferRemoto){
     const lv=L[id],bv=b[id],rv=r[id],ls=sj(lv),bs=sj(bv&&bv.v),rs=sj(rv&&rv.v),lc=ls!==bs,rc=rs!==bs;
     let fica=bv;
     const maoL=inicial&&id.startsWith('tx:')?sincMao(lv):0,maoR=inicial&&id.startsWith('tx:')?sincMao(rv&&rv.v):0;
-    if(lc&&rc&&ls!==rs&&maoL!==maoR&&lv!==undefined&&rv)fica=maoL>maoR?{v:lv,em:lem}:rv;
+    if(lc&&rc&&ls!==rs&&lv&&rv&&(id==='k:apagados'||id==='k:mesmos'))fica={v:id==='k:apagados'?[...new Set([...rv.v,...lv])]:{...rv.v,...lv},em:Math.max(rv.em||0,lem||0)}; // listas: vale a soma dos dois
+    else if(lc&&rc&&ls!==rs&&maoL!==maoR&&lv!==undefined&&rv)fica=maoL>maoR?{v:lv,em:lem}:rv;
     else if(lc&&rc)fica=ls===rs?rv:(preferRemoto||((rv?rv.em:(R&&R.em))||0)>lem)?rv:(lv===undefined?undefined:{v:lv,em:lem});
     else if(lc)fica=lv===undefined?undefined:{v:lv,em:lem};
     else if(rc)fica=rv;
@@ -1446,6 +1447,7 @@ let sincAplicando=false,sincRodando=false,sincTimer=null;
 // troca o estado deste aparelho pelo combinado (sem mexer no que é só do aparelho)
 function sincAplica(M,mud){
   if(!mud.length)return 0;
+  if(window.guardarCopia)guardarCopia('antes de receber do outro aparelho');
   sincAplicando=true;
   try{
     const txs=[],vistos=new Set();
@@ -1458,7 +1460,7 @@ function sincAplica(M,mud){
       if(id.startsWith('k:')){const k=id.slice(2);if(e)state[k]=e.v;else if(!['rules','categories','accounts'].includes(k))delete state[k];if(k==='rules'||k==='categories')regras=true;}
       else if(id.startsWith('s:')){const k=id.slice(2);if(e)state.settings[k]=e.v;else delete state.settings[k];}}
     {const q=state.txs.length;state.txs=semApagados(state.txs);var voltou=q-state.txs.length;}
-    var tirou=tirarRepetidas()+voltou;
+    var tirou=tirarRepetidas()+voltou+(window.conciliar?conciliar():0);
     if(regras)reapplyRules();else applyTrips();
     save();
   }finally{sincAplicando=false;}
@@ -1977,7 +1979,8 @@ function mergeExtratos(){
   }
   for(const t of state.txs){if(!t.locked&&!t.trip&&(t.cat==='aclass'||t.cat==='entrada_aclass')){const c=categorize(t);if(c!==t.cat)t.cat=c;}}
   // o que saiu dos arquivos (ex.: fatura corrigida) sai do app também
-  if(Array.isArray(D.removidos)&&D.removidos.length){const R=new Set(D.removidos);const n0=state.txs.length;state.txs=state.txs.filter(t=>!R.has(t.id));if(state.txs.length<n0)setTimeout(()=>toast((n0-state.txs.length)+' lançamento(s) que não existem mais nos extratos foram retirados'),1600);}
+  let saem=[];
+  if(Array.isArray(D.removidos)&&D.removidos.length){const R=new Set(D.removidos);const n0=state.txs.length;saem=state.txs.filter(t=>R.has(t.id)&&(sincMao(t)||t.contaDe));state.txs=state.txs.filter(t=>!R.has(t.id));if(state.txs.length<n0)setTimeout(()=>toast((n0-state.txs.length)+' lançamento(s) que não existem mais nos extratos foram retirados'),1600);}
   // correções de categoria feitas pelo leitor valem também para lançamentos antigos (menos os que você mudou à mão)
   // descrições melhoradas pelo leitor (ex.: "Pix (serviços)" → "Pix enviado") também valem para o que já estava no app
   const descById={};D.txs.forEach(x=>{if(x.desc)descById[x.id]=x.desc;});
@@ -1987,10 +1990,17 @@ function mergeExtratos(){
   state.txs=semApagados(state.txs);
   const ids=new Set(state.txs.map(t=>t.id));let n=0;const novos=[];
   for(const x of semApagados(D.txs)){
-    if(ids.has(x.id))continue; // o que já existe fica como está (inclui o que você reclassificou)
+    if(ids.has(x.id)||ids.has((state.mesmos||{})[x.id]))continue; // o que já existe fica como está (inclui o que você reclassificou)
     const t={...x}; if(t.cat)t.locked=true; else {t.cat=categorize(t);t.locked=false;}
     state.txs.push(t);ids.add(t.id);novos.push(t);
   }
+  // o banco trocou o código da compra (ex.: de pendente para confirmada): o que você marcou na antiga passa para a nova
+  {const usado=new Set(),dias=(a,b)=>Math.abs(new Date(a.date)-new Date(b.date))/864e5;
+   for(const v of saem){const c=novos.filter(t=>!usado.has(t)&&t.acct===v.acct&&Math.abs(t.amount-v.amount)<=0.15&&(lojaChave(t.desc)===lojaChave(v.desc)?dias(t,v)<=5||t.month===(v.mesPago||v.month):dias(t,v)<1)).sort((a,b)=>dias(a,v)-dias(b,v))[0];
+     if(c){usado.add(c);juntaMarcas(c,v);if(v.contaDe)c.contaDe=v.contaDe;}}}
+  // a fatura de uma compra pode ser corrigida pelo banco: o mês acompanha (antes ficava o da primeira leitura para sempre)
+  {const certos=new Set(D.mesesCertos||[]),mes=new Map();for(const x of D.txs)if(certos.has(x.acct)&&x.src!=='previsto')mes.set(x.id,x.month);
+   for(const t of state.txs){const m=mes.get(t.id);if(m&&t.month!==m)t.month=m;}}
   {const rep=tirarRepetidas();if(rep){const fica=new Set(state.txs);n=novos.filter(t=>fica.has(t)).length;}else n=novos.length;}
   // cópias vindas da importação manual (aba Importar) que repetem um lançamento lido da pasta: fica só o do leitor
   {const doLeitor=new Set(D.txs.map(x=>x.id)),porChave={};
@@ -2152,7 +2162,8 @@ render();
 {const sp=document.getElementById('splash');if(sp){sp.classList.add('sai');setTimeout(()=>sp.remove(),400);}}
 setTimeout(()=>{if(window.MP_APARELHO==='celular'){if(sincLigado())sincAlteracoes(true);}else sincTudoAbrir();},250);
 </script>
-<script src="celular.js?v=b48d71f6"></script>
-<script src="inicio.js?v=b48d71f6"></script>
+<script src="celular.js?v=c59e82a7"></script>
+<script src="banco.js?v=c59e82a7"></script>
+<script src="inicio.js?v=c59e82a7"></script>
 </body>
 </html>

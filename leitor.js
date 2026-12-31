@@ -102,33 +102,43 @@ function descPluggy(p) {
 }
 
 // ---------------------------------------------------------------- faturas do cartão
+// Descobre em que dia cada fatura fechou, procurando os dias que fazem a soma bater com o total do banco.
+// As parcelas entram na conta (a 2ª cai na fatura seguinte à da compra, e assim por diante).
 function faturasCalibradas(rows, bills) {
   bills = (bills || []).filter(b => b.dueDate).map(b => [b.dueDate.slice(0, 10), b.totalAmount || 0]).sort((a, b) => (a[0] < b[0] ? -1 : 1));
   if (!bills.length) return null;
-  const compras = rows.filter(r => !/pagamento|pgto/i.test(r.desc)).map(r => [r._base, r._v]);
-  const soma = (de, ate) => compras.reduce((s, [d, v]) => (de < d && d <= ate ? s + v : s), 0);
+  const G = {}; // compras agrupadas por dia e número da parcela, para a busca ser rápida
+  for (const r of rows) if (!/^(pagamento|pgto)( on ?line)?$/i.test(r.desc.trim())) { const k = r._base + '|' + (r._serie || 0); G[k] = (G[k] || 0) + r._v; }
+  const compras = Object.entries(G).map(([k, v]) => [k.slice(0, 10), +k.slice(11), v]);
+  const nMes = m => +m.slice(0, 4) * 12 + +m.slice(5, 7), nBill = bills.map(b => nMes(b[0]));
+  const pos = {}; nBill.forEach((m, i) => { pos[m] = i; });
+  const antigas = {}; // compra de antes da 1ª fatura conhecida: conta os meses para trás (guardado, porque se repete muito)
+  const antes = (d, f) => { const k = d + f; if (antigas[k] == null) { let n = 0; while (d <= maisMeses(f, -(n + 1))) n++; antigas[k] = n; } return antigas[k]; };
+  const cal = fechs => [0, fechs.map((f, i) => [f, bills[i][0].slice(0, 7)])];
+  const nota = (fechs, X) => { // fatura que bate vale muito; sem bater, importa quanto falta; na dúvida, o dia de costume
+    const soma = bills.map(() => 0);
+    for (const [d, n, v] of compras) {
+      let i = 0; while (i < fechs.length && d > fechs[i]) i++;
+      if (i === fechs.length) continue; // fatura ainda aberta
+      const q = pos[nBill[i] - (i ? 0 : antes(d, fechs[0])) + n]; if (q != null) soma[q] += v;
+    }
+    let e = 0;
+    fechs.forEach((f, i) => { const dif = Math.abs(soma[i] - bills[i][1]); e += (dif < 0.05 ? 0 : 60 + Math.min(dif, 1500)) + 2 * Math.abs(difDias(f, bills[i][0]) + X); });
+    return e;
+  };
   let melhor = null;
   for (let X = 1; X < 26; X++) {
-    const fechs = bills.map(([due]) => maisDias(due, -X));
-    let ant = maisDias(fechs[0], -31), err = 0;
-    fechs.forEach((f, i) => { err += Math.abs(soma(ant, f) - bills[i][1]); ant = f; });
-    if (!melhor || err < melhor[0]) melhor = [err, X, fechs];
-  }
-  const [, X, fechs] = melhor;
-  let ant = maisDias(fechs[0], -31); const final = [];
-  fechs.forEach((f, i) => {
-    const tot = bills[i][1];
-    const cands = []; for (let k = -4; k <= 4; k++) { const c = maisDias(f, k); if (c > ant) cands.push(c); }
-    let f2 = f;
-    if (cands.length) {
-      f2 = cands.reduce((best, c) => {
-        const kc = [r2(Math.abs(soma(ant, c) - tot)), Math.abs(difDias(c, f))], kb = [r2(Math.abs(soma(ant, best) - tot)), Math.abs(difDias(best, f))];
-        return (kc[0] < kb[0] || (kc[0] === kb[0] && kc[1] < kb[1])) ? c : best;
-      });
+    let fechs = bills.map(([due]) => maisDias(due, -X)), e = nota(fechs, X);
+    for (let volta = 0, mudou = true; mudou && volta < 4; volta++) {
+      mudou = false;
+      for (let i = 0; i < fechs.length; i++) for (let k = -5; k <= 5; k++) {
+        const c = maisDias(bills[i][0], k - X); if (c === fechs[i] || (i && c <= fechs[i - 1]) || (i + 1 < fechs.length && c >= fechs[i + 1])) continue;
+        const t = fechs.slice(); t[i] = c; const n = nota(t, X); if (n < e - 1e-9) { e = n; fechs = t; mudou = true; }
+      }
     }
-    final.push([f2, bills[i][0].slice(0, 7)]); ant = f2;
-  });
-  return [X, final];
+    if (!melhor || e < melhor[0]) melhor = [e, X, fechs];
+  }
+  return [melhor[1], cal(melhor[2])[1]];
 }
 function mesFatura(d, cal) {
   const fechs = cal[1];
@@ -162,7 +172,7 @@ function montar(dados, hist, arqTodos, mapa, log, aviso) {
       (porAcct[acct] = porAcct[acct] || []).push([a, linhas]);
     }
   }
-  let out = [];
+  let out = []; const mesesCertos = new Set();
   for (const [acct, contas] of Object.entries(porAcct)) {
     const cartao = acct.endsWith('cc');
     const arq = arqTodos.filter(t => t.acct === acct);
@@ -186,7 +196,7 @@ function montar(dados, hist, arqTodos, mapa, log, aviso) {
         let desc = descPluggy(p);
         const cc = p.cc || {};  // pela API com chave, a Pluggy diz o número da parcela
         if (cartao && cc.totalInstallments > 1 && cc.installmentNumber && !PARC_RE.test(desc)) desc += ' (Parcela ' + pad(cc.installmentNumber) + ' de ' + pad(cc.totalInstallments) + ')';
-        desta.push({ acct, date: d, desc, amount: amt, fitid: 'pg' + String(p.id).slice(0, 18), src: 'pluggy', pcat: p.categoria || '', pid: p.id, _v: v, _base: d });
+        desta.push({ acct, date: d, desc, amount: amt, fitid: 'pg' + String(p.id).slice(0, 18), src: 'pluggy', pcat: p.categoria || '', pid: p.id, _v: v, _base: d, _fat: cc.billId || '' });
       }
       rows = rows.concat(desta);
       if (cartao) {
@@ -198,8 +208,17 @@ function montar(dados, hist, arqTodos, mapa, log, aviso) {
           if (s) s.lst.push(r); else series.push({ nd: norm(r.desc), val: r._v, d0: r.date, lst: [r] });
         }
         for (const s of series) if (s.lst.length > 1 && s.lst[0]._v > 0) s.lst.forEach((r, i) => { r._serie = i; r._base = s.lst[0].date; });
-        const cal = faturasCalibradas(rows.filter(r => !r._serie), a.faturas || []);
+        const cal = faturasCalibradas(rows, a.faturas || []);
         for (const r of rows) r.month = addm(cal ? mesFatura(r._base, cal) : r._base.slice(0, 7), r._serie || 0);
+        // quando o banco diz de qual fatura é a compra, vale o que ele diz (desde que as somas não fiquem piores que a estimativa)
+        const fat = {}; for (const b of a.faturas || []) if (b.id && b.dueDate) fat[b.id] = b.dueDate.slice(0, 7);
+        if (rows.some(r => fat[r._fat])) {
+          const mes = r => fat[r._fat] || r.month, meses = new Set(rows.map(r => fat[r._fat]).filter(Boolean));
+          const erro = f => (a.faturas || []).filter(b => b.dueDate && meses.has(b.dueDate.slice(0, 7))).reduce((e, b) => e + Math.min(1500, Math.abs((b.totalAmount || 0)
+            - rows.reduce((s, r) => (f(r) === b.dueDate.slice(0, 7) && !/^(pagamento|pgto)( on ?line)?$/i.test(r.desc.trim()) ? s + r._v : s), 0))), 0);
+          if (erro(mes) <= erro(r => r.month) + 1) { for (const r of rows) r.month = mes(r); log('Pluggy ' + acct + ': mês da fatura informado pelo banco'); }
+        }
+        if (cal) mesesCertos.add(acct);
         if (cal) log('Pluggy ' + acct + ': fecha ~' + cal[0] + ' dias antes do vencimento');
       }
     }
@@ -272,10 +291,10 @@ function montar(dados, hist, arqTodos, mapa, log, aviso) {
           desc: r.desc.replace(/\(Parcela \d+ de \d+\)|\(\d+\/\d+\)/, '(Parcela ' + pad(n + 1) + ' de ' + pad(tt) + ')') }));
       }
     }
-    for (const r of rows) { delete r._v; delete r._base; delete r._serie; }
+    for (const r of rows) { delete r._v; delete r._base; delete r._serie; delete r._fat; }
     out = out.concat(rows);
   }
-  return { tx: out, saldos, rel };
+  return { tx: out, saldos, rel, mesesCertos: [...mesesCertos] };
 }
 // str(float) do Python para valores como -36.4 → "-36.4", 50.0 → "50.0"
 function pyNum(x) { const s = String(x); return /[.e]/.test(s) ? s : s + '.0'; }
@@ -392,7 +411,7 @@ function investimentos(dados, inv, log) {
 // base = { arq, idsAnteriores, removidos, saldosFixos, config, invest }  (vem do pacote do computador e das leituras anteriores)
 function ler(dados, hist, base, cfg) {
   const logs = [], avisos = [], log = s => logs.push(s), aviso = s => { avisos.push(s); logs.push('AVISO: ' + s); };
-  const { tx, saldos, rel } = montar(dados, hist, base.arq || [], cfg.contas || {}, log, aviso);
+  const { tx, saldos, rel, mesesCertos } = montar(dados, hist, base.arq || [], cfg.contas || {}, log, aviso);
   for (const t of tx) { t.month = t.month || t.date.slice(0, 7); t.amount = r2(t.amount); }
   classificar(tx, cfg);
   const seen = {};
@@ -415,7 +434,7 @@ function ler(dados, hist, base, cfg) {
   const todosSaldos = Object.assign({}, base.saldosFixos || {}, saldos);
   const agora = new Date(), geradoEm = pad(agora.getDate()) + '/' + pad(agora.getMonth() + 1) + '/' + agora.getFullYear() + ' ' + pad(agora.getHours()) + ':' + pad(agora.getMinutes());
   const D = { geradoEm, saldos: Object.values(todosSaldos), removidos, arquivos: [[rel, tx.length, 'fonte principal dos lançamentos']], avisos,
-    txs: tx, config: base.config || null, investimentos: investimentos(dados, base.invest || null, log) };
+    txs: tx, mesesCertos, config: base.config || null, investimentos: investimentos(dados, base.invest || null, log) };
   return { D, idsAtuais: [...atuais].sort(), removidos, logs };
 }
 
